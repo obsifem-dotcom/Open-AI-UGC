@@ -76,6 +76,17 @@ export const DEFAULT_REPLICATE_TOKEN = (
   ""
 ).trim();
 
+export const DEFAULT_ELEVENLABS_API_KEY = (
+  process.env.ELEVENLABS_API_KEY ||
+  process.env.ELEVEN_LABS_API_KEY ||
+  ""
+).trim();
+
+export const DEFAULT_ELEVENLABS_VOICE_ID = (
+  process.env.ELEVENLABS_VOICE_ID ||
+  ""
+).trim();
+
 export function isServerMasterKey(key) {
   if (!key || typeof key !== "string") return false;
   const trimmed = key.trim();

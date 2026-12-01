@@ -6,9 +6,17 @@ import {
   DEFAULT_FAL_KEY,
   DEFAULT_MUAPI_KEY,
   DEFAULT_REPLICATE_TOKEN,
+  DEFAULT_ELEVENLABS_API_KEY,
+  DEFAULT_ELEVENLABS_VOICE_ID,
   isServerMasterKey,
   isAdminEmail,
 } from "@/lib/auth";
+import {
+  resolveElevenLabsSpeed,
+  resolveElevenLabsVoiceId,
+  synthesizeSpeechElevenLabs,
+  uploadAudioToReplicateFiles,
+} from "@/lib/elevenlabs";
 import { TIMELINE_TRANSITIONS } from "@/lib/ugcore-v3";
 import { formatCreationResponse } from "@/lib/creations";
 import {
@@ -598,22 +606,40 @@ export async function POST(req) {
       planName: isAdmin ? "Plan Maestro Admin" : "Demo Gratuito",
     };
 
+    const isValidMediaUri = (u) =>
+      typeof u === "string" &&
+      (u.trim().startsWith("http") || u.trim().startsWith("data:"));
+
     const { modelId } = body;
     const rawPrompt =
       typeof body.prompt === "string" ? body.prompt.trim() : "";
     const userScript =
       typeof body.userScript === "string" ? body.userScript.trim() : "";
-    const avatarUrl =
-      typeof body.avatarUrl === "string" && body.avatarUrl.trim().startsWith("http")
-        ? body.avatarUrl.trim()
-        : null;
-    const backgroundUrl =
-      typeof body.backgroundUrl === "string" && body.backgroundUrl.trim().startsWith("http")
-        ? body.backgroundUrl.trim()
-        : null;
+    const avatarUrl = isValidMediaUri(body.avatarUrl)
+      ? body.avatarUrl.trim()
+      : null;
+    const backgroundUrl = isValidMediaUri(body.backgroundUrl)
+      ? body.backgroundUrl.trim()
+      : null;
     const productUrls = Array.isArray(body.productUrls)
-      ? body.productUrls.filter((u) => typeof u === "string" && u.trim().startsWith("http"))
+      ? body.productUrls.filter(isValidMediaUri).map((u) => u.trim())
       : [];
+    const voiceEngine =
+      typeof body.voiceEngine === "string" ? body.voiceEngine.trim().toLowerCase() : "auto";
+    const voiceProfileId =
+      typeof body.voiceProfileId === "string" ? body.voiceProfileId.trim() : "";
+    const voiceSpeedId =
+      typeof body.voiceSpeedId === "string" ? body.voiceSpeedId.trim() : "relaxed";
+    const elevenLabsVoiceId =
+      typeof body.elevenLabsVoiceId === "string" ? body.elevenLabsVoiceId.trim() : "";
+    const elevenLabsApiKey = (
+      (req.headers.get("x-elevenlabs-api-key") || "").trim() ||
+      (typeof body.elevenLabsApiKey === "string" ? body.elevenLabsApiKey.trim() : "") ||
+      DEFAULT_ELEVENLABS_API_KEY
+    ).trim();
+    const shouldUseElevenLabs = Boolean(
+      elevenLabsApiKey && voiceEngine !== "kokoro"
+    );
     const settings =
       body.settings && typeof body.settings === "object" ? body.settings : {};
     const scenes = Array.isArray(body.scenes) ? body.scenes : [];
@@ -834,18 +860,46 @@ export async function POST(req) {
           });
 
           if (activeEngine === "replicate") {
-            // A. Sintetizar la voz en español HD con Kokoro en Replicate
-            const isMale = /male|hombre|masculin|alex|carlos|pedro/i.test(segment.prompt) || body.voiceGender === "male";
-            const chosenVoice = isMale ? "em_alex" : "ef_dora";
+            // A. Sintetizar la voz HD: prioridad Audio propio > ElevenLabs Multilingual v2 > Kokoro-82M
+            const isMale =
+              /male|hombre|masculin|alex|carlos|pedro/i.test(segment.prompt) ||
+              body.voiceGender === "male" ||
+              voiceProfileId.includes("male");
 
-            const audioUrl = body.customVoiceAudioUrl || await synthesizeSpeechReplicate({
-              text: spokenText,
-              replicateToken,
-              voice: chosenVoice,
-            });
+            let audioUrl = body.customVoiceAudioUrl || null;
+
+            if (!audioUrl && shouldUseElevenLabs) {
+              const resolvedVoiceId = resolveElevenLabsVoiceId({
+                elevenLabsVoiceId,
+                voiceProfileId,
+                isMale,
+                defaultVoiceId: DEFAULT_ELEVENLABS_VOICE_ID,
+              });
+              const resolvedSpeed = resolveElevenLabsSpeed(voiceSpeedId);
+              const elevenResult = await synthesizeSpeechElevenLabs({
+                text: spokenText,
+                apiKey: elevenLabsApiKey,
+                voiceId: resolvedVoiceId,
+                speed: resolvedSpeed,
+              });
+              audioUrl = await uploadAudioToReplicateFiles({
+                buffer: elevenResult.buffer,
+                dataUrl: elevenResult.dataUrl,
+                replicateToken,
+              });
+            }
 
             if (!audioUrl) {
-              throw new Error("Replicate no devolvió la URL del audio sintetizado.");
+              const chosenVoice = isMale ? "em_alex" : "ef_dora";
+              audioUrl = await synthesizeSpeechReplicate({
+                text: spokenText,
+                replicateToken,
+                voice: chosenVoice,
+              });
+            }
+
+            if (!audioUrl) {
+              throw new Error("No se pudo obtener la URL del audio sintetizado.");
             }
 
             // B. Animar los labios del avatar con definición y sonido sincronizado (SadTalker)
@@ -884,25 +938,51 @@ export async function POST(req) {
           }
 
           if (activeEngine === "fal") {
-            // 2. Sintetizar la voz en español HD con Fal.ai (Minimax Speech-02-HD)
-            const ttsRes = await fetch("https://fal.run/fal-ai/minimax/speech-02-hd", {
-              method: "POST",
-              headers: {
-                Authorization: `Key ${falApiKey}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ prompt: spokenText }),
-            });
+            let audioUrl = body.customVoiceAudioUrl || null;
 
-            if (!ttsRes.ok) {
-              const ttsErr = await ttsRes.text();
-              throw new Error(`Error en síntesis de voz Fal.ai (${ttsRes.status}): ${ttsErr}`);
+            if (!audioUrl && shouldUseElevenLabs) {
+              const isMale =
+                /male|hombre|masculin|alex|carlos|pedro/i.test(segment.prompt) ||
+                body.voiceGender === "male" ||
+                voiceProfileId.includes("male");
+              const resolvedVoiceId = resolveElevenLabsVoiceId({
+                elevenLabsVoiceId,
+                voiceProfileId,
+                isMale,
+                defaultVoiceId: DEFAULT_ELEVENLABS_VOICE_ID,
+              });
+              const resolvedSpeed = resolveElevenLabsSpeed(voiceSpeedId);
+              const elevenResult = await synthesizeSpeechElevenLabs({
+                text: spokenText,
+                apiKey: elevenLabsApiKey,
+                voiceId: resolvedVoiceId,
+                speed: resolvedSpeed,
+              });
+              audioUrl = elevenResult.dataUrl;
             }
 
-            const ttsData = await ttsRes.json();
-            const audioUrl = ttsData?.audio?.url;
             if (!audioUrl) {
-              throw new Error("Fal.ai no devolvió la URL del audio sintetizado.");
+              // 2. Sintetizar la voz en español HD con Fal.ai (Minimax Speech-02-HD)
+              const ttsRes = await fetch("https://fal.run/fal-ai/minimax/speech-02-hd", {
+                method: "POST",
+                headers: {
+                  Authorization: `Key ${falApiKey}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ prompt: spokenText }),
+              });
+
+              if (!ttsRes.ok) {
+                const ttsErr = await ttsRes.text();
+                throw new Error(`Error en síntesis de voz Fal.ai (${ttsRes.status}): ${ttsErr}`);
+              }
+
+              const ttsData = await ttsRes.json();
+              audioUrl = ttsData?.audio?.url;
+            }
+
+            if (!audioUrl) {
+              throw new Error("No se devolvió la URL del audio sintetizado.");
             }
 
             // 3. Animar los labios del avatar con definición y sonido sincronizado (Sync Labs v3)

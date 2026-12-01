@@ -416,6 +416,16 @@ export default function Home() {
   const [samplePhraseType, setSamplePhraseType] = useState("preview"); // "preview" | "commercial"
   const [isSandboxMode, setIsSandboxMode] = useState(false); // Modo Real activado por defecto
   const voiceAudioInputRef = useRef(null);
+  const previewAudioRef = useRef(null);
+  const [voiceEngine, setVoiceEngine] = useState("auto"); // "auto" | "elevenlabs" | "kokoro"
+  const [elevenLabsVoices, setElevenLabsVoices] = useState([]);
+  const [elevenLabsConfigured, setElevenLabsConfigured] = useState(false);
+  const [elevenLabsSubscription, setElevenLabsSubscription] = useState(null);
+  const [selectedElevenLabsVoiceId, setSelectedElevenLabsVoiceId] = useState("");
+  const [userElevenLabsKey, setUserElevenLabsKey] = useState("");
+  const [showElevenLabsConfig, setShowElevenLabsConfig] = useState(false);
+  const [isLoadingElevenLabs, setIsLoadingElevenLabs] = useState(false);
+  const [elevenLabsError, setElevenLabsError] = useState("");
   const [microExpressionIds, setMicroExpressionIds] = useState([
     "eye-contact-lock",
     "natural-breathing",
@@ -846,10 +856,92 @@ export default function Home() {
     }
   };
 
-  const handlePlayVoicePreview = (customPhraseType = samplePhraseType) => {
+  const fetchElevenLabsStatus = async (overrideKey = null) => {
+    setIsLoadingElevenLabs(true);
+    setElevenLabsError("");
+    try {
+      const keyToUse =
+        overrideKey !== null ? overrideKey.trim() : userElevenLabsKey.trim();
+      const headers = {};
+      if (keyToUse) {
+        headers["x-elevenlabs-api-key"] = keyToUse;
+      }
+      const res = await fetch("/api/elevenlabs/voices", { headers });
+      const data = await res.json();
+      if (res.ok && data.configured) {
+        setElevenLabsConfigured(true);
+        setElevenLabsVoices(Array.isArray(data.voices) ? data.voices : []);
+        setElevenLabsSubscription(data.subscription || null);
+        setVoiceEngine((prev) => (prev === "kokoro" ? prev : "elevenlabs"));
+        if (!selectedElevenLabsVoiceId) {
+          const clonedVoice = (data.voices || []).find(
+            (v) => v.category === "cloned"
+          );
+          if (data.defaultVoiceId) {
+            setSelectedElevenLabsVoiceId(data.defaultVoiceId);
+          } else if (clonedVoice?.voice_id) {
+            setSelectedElevenLabsVoiceId(clonedVoice.voice_id);
+          }
+        }
+        return true;
+      } else {
+        setElevenLabsConfigured(false);
+        setElevenLabsVoices([]);
+        setElevenLabsSubscription(null);
+        if (data.error) {
+          setElevenLabsError(data.error);
+        }
+        return false;
+      }
+    } catch (err) {
+      setElevenLabsConfigured(false);
+      setElevenLabsError(err?.message || "No se pudo verificar ElevenLabs.");
+      return false;
+    } finally {
+      setIsLoadingElevenLabs(false);
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    const savedKey = window.localStorage.getItem("ugcore_elevenlabs_key") || "";
+    (async () => {
+      const headers = savedKey ? { "x-elevenlabs-api-key": savedKey } : {};
+      try {
+        const res = await fetch("/api/elevenlabs/voices", { headers });
+        const data = await res.json();
+        if (!active) return;
+        if (savedKey) setUserElevenLabsKey(savedKey);
+        if (res.ok && data.configured) {
+          setElevenLabsConfigured(true);
+          setElevenLabsVoices(Array.isArray(data.voices) ? data.voices : []);
+          setElevenLabsSubscription(data.subscription || null);
+          setVoiceEngine((prev) => (prev === "kokoro" ? prev : "elevenlabs"));
+          const clonedVoice = (data.voices || []).find(
+            (v) => v.category === "cloned"
+          );
+          if (data.defaultVoiceId) {
+            setSelectedElevenLabsVoiceId(data.defaultVoiceId);
+          } else if (clonedVoice?.voice_id) {
+            setSelectedElevenLabsVoiceId(clonedVoice.voice_id);
+          }
+        }
+      } catch (_) {}
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePlayVoicePreview = async (customPhraseType = samplePhraseType) => {
     if (typeof window === "undefined") return;
 
     if (isPlayingVoiceSample) {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
@@ -861,6 +953,7 @@ export default function Home() {
     if (voiceProfileId === "custom-voice" && customVoiceAudioUrl) {
       try {
         const audio = new Audio(customVoiceAudioUrl);
+        previewAudioRef.current = audio;
         setIsPlayingVoiceSample(true);
         audio.onended = () => setIsPlayingVoiceSample(false);
         audio.onerror = () => {
@@ -874,16 +967,59 @@ export default function Home() {
       }
     }
 
+    const selectedProfile =
+      COMMERCIAL_VOICE_PROFILES.find((v) => v.id === voiceProfileId) ||
+      COMMERCIAL_VOICE_PROFILES[0];
+
+    // Si ElevenLabs está conectado y activo, reproducir la voz real de ElevenLabs HD
+    if (elevenLabsConfigured && voiceEngine !== "kokoro") {
+      try {
+        setIsPlayingVoiceSample(true);
+        const sampleText =
+          prompt.trim().length > 8
+            ? prompt.trim().slice(0, 220)
+            : customPhraseType === "commercial"
+            ? "¡Hola! Te presento nuestro producto estrella. Brinda resultados reales desde el primer día. Toca el enlace para pedir el tuyo hoy."
+            : "Hola, esta es tu voz en español con ElevenLabs lista para tu video UGC en UGCore Studio.";
+
+        const ttsRes = await fetch("/api/elevenlabs/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: sampleText,
+            voiceId: selectedElevenLabsVoiceId || undefined,
+            voiceProfileId,
+            voiceSpeedId,
+            gender: selectedProfile.gender,
+            elevenLabsApiKey: userElevenLabsKey || undefined,
+          }),
+        });
+        const ttsData = await ttsRes.json();
+        if (!ttsRes.ok || !ttsData.audioUrl) {
+          throw new Error(ttsData.error || "No se pudo generar la vista previa con ElevenLabs.");
+        }
+        const audio = new Audio(ttsData.audioUrl);
+        previewAudioRef.current = audio;
+        audio.onended = () => setIsPlayingVoiceSample(false);
+        audio.onerror = () => {
+          setIsPlayingVoiceSample(false);
+          toast.error("No se pudo reproducir el audio de ElevenLabs.");
+        };
+        await audio.play();
+        return;
+      } catch (elErr) {
+        setIsPlayingVoiceSample(false);
+        toast.error(elErr?.message || "Error reproduciendo muestra de ElevenLabs.");
+        return;
+      }
+    }
+
     if (!("speechSynthesis" in window)) {
       toast.error("Tu navegador no soporta vista previa de voz por síntesis Web Speech.");
       return;
     }
 
     window.speechSynthesis.cancel();
-
-    const selectedProfile =
-      COMMERCIAL_VOICE_PROFILES.find((v) => v.id === voiceProfileId) ||
-      COMMERCIAL_VOICE_PROFILES[0];
 
     let rate = 0.74; // 0.8x relaxed default
     if (voiceSpeedId === "ultra-slow") rate = 0.65;
@@ -1604,6 +1740,14 @@ export default function Home() {
           avatarUrl: resolvedAvatar,
           backgroundUrl: customEnvImageUrl || (hasEnvRef ? effectiveEnvUrl : null) || effectiveEnvUrl || null,
           productUrls: readyUserUrls,
+          voiceEngine:
+            elevenLabsConfigured && voiceEngine !== "kokoro"
+              ? "elevenlabs"
+              : voiceEngine,
+          voiceProfileId,
+          voiceSpeedId,
+          elevenLabsVoiceId: selectedElevenLabsVoiceId || null,
+          elevenLabsApiKey: userElevenLabsKey.trim() || null,
           customVoiceAudioUrl:
             voiceProfileId === "custom-voice" ? customVoiceAudioUrl : null,
           creationStyleMode,
@@ -3676,24 +3820,93 @@ export default function Home() {
             </AnimatePresence>
 
             {/* Dedicated Voice, Speed & Custom Audio Selector (Directly visible before generation) */}
-            <div className="px-4 py-2.5 border-b border-glass-border/70 bg-bg-card/40 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="px-4 py-2.5 border-b border-glass-border/70 bg-bg-card/40 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                   <FiMic className="text-indigo-400" />
                   <span className="text-[11px] uppercase tracking-wide">Voz IA:</span>
                 </div>
 
-                <select
-                  value={voiceProfileId}
-                  onChange={(e) => setVoiceProfileId(e.target.value)}
-                  className="px-2.5 py-1 rounded-lg bg-bg-card border border-glass-border text-xs font-semibold text-foreground outline-none focus:border-indigo-500 cursor-pointer"
+                {/* Motor de Voz: ElevenLabs HD vs Kokoro */}
+                <div className="flex items-center gap-1 bg-glass-bg border border-glass-border rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (elevenLabsConfigured) {
+                        setVoiceEngine("elevenlabs");
+                      } else {
+                        setShowElevenLabsConfig((v) => !v);
+                      }
+                    }}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                      elevenLabsConfigured && voiceEngine !== "kokoro"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                    title="Usar tus créditos de ElevenLabs (Multilingual v2 HD en español y voces clonadas)"
+                  >
+                    <span>
+                      {elevenLabsConfigured
+                        ? `⚡ ElevenLabs HD${
+                            elevenLabsSubscription
+                              ? ` (${elevenLabsSubscription.charactersRemaining.toLocaleString()} chars)`
+                              : ""
+                          }`
+                        : "⚡ Conectar ElevenLabs"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceEngine("kokoro")}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${
+                      !elevenLabsConfigured || voiceEngine === "kokoro"
+                        ? "bg-indigo-600 text-white shadow-sm"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                    title="Usar voz estándar Kokoro-82M en Replicate"
+                  >
+                    Kokoro
+                  </button>
+                </div>
+
+                {elevenLabsConfigured && voiceEngine !== "kokoro" && elevenLabsVoices.length > 0 ? (
+                  <select
+                    value={selectedElevenLabsVoiceId}
+                    onChange={(e) => setSelectedElevenLabsVoiceId(e.target.value)}
+                    title="Elegir una voz de tu cuenta de ElevenLabs (incluye tus voces clonadas)"
+                    className="px-2.5 py-1 rounded-lg bg-bg-card border border-emerald-500/50 text-xs font-semibold text-foreground outline-none focus:border-emerald-400 cursor-pointer max-w-[230px]"
+                  >
+                    <option value="">✨ Automática según perfil comercial</option>
+                    {elevenLabsVoices.map((ev) => (
+                      <option key={ev.voice_id} value={ev.voice_id}>
+                        {ev.category === "cloned" ? "⭐ [Clonada] " : "🎙️ "}
+                        {ev.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={voiceProfileId}
+                    onChange={(e) => setVoiceProfileId(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg bg-bg-card border border-glass-border text-xs font-semibold text-foreground outline-none focus:border-indigo-500 cursor-pointer"
+                  >
+                    {COMMERCIAL_VOICE_PROFILES.map((vp) => (
+                      <option key={vp.id} value={vp.id}>
+                        {vp.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowElevenLabsConfig((v) => !v)}
+                  className="px-2 py-1 rounded-lg bg-bg-card border border-glass-border text-[10px] font-bold text-muted hover:text-foreground cursor-pointer"
+                  title="Configurar o cambiar tu API Key de ElevenLabs"
                 >
-                  {COMMERCIAL_VOICE_PROFILES.map((vp) => (
-                    <option key={vp.id} value={vp.id}>
-                      {vp.label}
-                    </option>
-                  ))}
-                </select>
+                  ⚙️ ElevenLabs
+                </button>
 
                 <div className="flex items-center gap-1 bg-glass-bg border border-glass-border rounded-lg p-0.5">
                   <span className="text-[10px] font-bold text-muted px-1.5">Velocidad:</span>
@@ -3797,6 +4010,67 @@ export default function Home() {
                   </button>
                 )}
               </div>
+              </div>
+
+              {showElevenLabsConfig && (
+                <div className="p-2.5 rounded-xl bg-emerald-950/25 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                    <span className="font-bold text-emerald-300 text-[11px]">
+                      🔑 API Key de ElevenLabs:
+                    </span>
+                    <input
+                      type="password"
+                      value={userElevenLabsKey}
+                      onChange={(e) => setUserElevenLabsKey(e.target.value)}
+                      placeholder="Pega tu sk_... (o configúrala como ELEVENLABS_API_KEY en Vercel)"
+                      className="flex-1 min-w-[200px] px-2.5 py-1 rounded-lg bg-bg-card border border-glass-border text-xs text-foreground placeholder-muted outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={isLoadingElevenLabs}
+                      onClick={async () => {
+                        if (typeof window !== "undefined") {
+                          if (userElevenLabsKey.trim()) {
+                            window.localStorage.setItem(
+                              "ugcore_elevenlabs_key",
+                              userElevenLabsKey.trim()
+                            );
+                          } else {
+                            window.localStorage.removeItem("ugcore_elevenlabs_key");
+                          }
+                        }
+                        const ok = await fetchElevenLabsStatus(userElevenLabsKey);
+                        if (ok) {
+                          toast.success("ElevenLabs conectado y listo con tus voces.");
+                          setShowElevenLabsConfig(false);
+                        } else {
+                          toast.error("No se pudo conectar con ElevenLabs. Verifica tu API Key.");
+                        }
+                      }}
+                      className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                    >
+                      {isLoadingElevenLabs ? "Verificando..." : "Guardar y Conectar"}
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-muted">
+                    {elevenLabsConfigured ? (
+                      <span className="text-emerald-400 font-semibold">
+                        ✅ Conectado ({elevenLabsVoices.length} voces disponibles
+                        {elevenLabsSubscription
+                          ? ` • ${elevenLabsSubscription.charactersRemaining.toLocaleString()} caracteres libres`
+                          : ""}
+                        )
+                      </span>
+                    ) : elevenLabsError ? (
+                      <span className="text-amber-400 font-semibold">⚠️ {elevenLabsError}</span>
+                    ) : (
+                      <span>
+                        Obtén tu clave en elevenlabs.io → Profile → API Keys (o agrégala en Vercel como <code>ELEVENLABS_API_KEY</code>).
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {isPlayingVoiceSample && (
