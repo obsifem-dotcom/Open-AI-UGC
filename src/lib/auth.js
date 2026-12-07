@@ -76,16 +76,29 @@ export const DEFAULT_REPLICATE_TOKEN = (
   ""
 ).trim();
 
+export function getElevenLabsApiKeyInfo() {
+  const candidates = [
+    ["ELEVENLABS_API_KEY", process.env.ELEVENLABS_API_KEY],
+    ["ELEVEN_LABS_API_KEY", process.env.ELEVEN_LABS_API_KEY],
+    ["ugcorestudio", process.env.ugcorestudio],
+    ["UGCORESTUDIO", process.env.UGCORESTUDIO],
+    ["ugcore", process.env.ugcore],
+    ["UGCORE", process.env.UGCORE],
+  ];
+  for (const [name, raw] of candidates) {
+    if (typeof raw === "string" && raw.trim().length > 0) {
+      // Strip accidental surrounding quotes copied into Vercel env vars
+      const cleaned = raw.trim().replace(/^["']+|["']+$/g, "").trim();
+      if (cleaned.length > 0) {
+        return { key: cleaned, envName: name };
+      }
+    }
+  }
+  return { key: "", envName: null };
+}
+
 export function getElevenLabsApiKey() {
-  return (
-    process.env.ELEVENLABS_API_KEY ||
-    process.env.ELEVEN_LABS_API_KEY ||
-    process.env.ugcorestudio ||
-    process.env.UGCORESTUDIO ||
-    process.env.ugcore ||
-    process.env.UGCORE ||
-    ""
-  ).trim();
+  return getElevenLabsApiKeyInfo().key;
 }
 
 export const DEFAULT_ELEVENLABS_API_KEY = getElevenLabsApiKey();
