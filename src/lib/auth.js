@@ -76,11 +76,19 @@ export const DEFAULT_REPLICATE_TOKEN = (
   ""
 ).trim();
 
-export const DEFAULT_ELEVENLABS_API_KEY = (
-  process.env.ELEVENLABS_API_KEY ||
-  process.env.ELEVEN_LABS_API_KEY ||
-  ""
-).trim();
+export function getElevenLabsApiKey() {
+  return (
+    process.env.ELEVENLABS_API_KEY ||
+    process.env.ELEVEN_LABS_API_KEY ||
+    process.env.ugcorestudio ||
+    process.env.UGCORESTUDIO ||
+    process.env.ugcore ||
+    process.env.UGCORE ||
+    ""
+  ).trim();
+}
+
+export const DEFAULT_ELEVENLABS_API_KEY = getElevenLabsApiKey();
 
 export const DEFAULT_ELEVENLABS_VOICE_ID = (
   process.env.ELEVENLABS_VOICE_ID ||

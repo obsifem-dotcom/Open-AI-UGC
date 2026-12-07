@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_ELEVENLABS_API_KEY, DEFAULT_ELEVENLABS_VOICE_ID } from "@/lib/auth";
+import { getElevenLabsApiKey, DEFAULT_ELEVENLABS_VOICE_ID } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req) {
   try {
     const headerKey = (req.headers.get("x-elevenlabs-api-key") || "").trim();
-    const apiKey = headerKey || DEFAULT_ELEVENLABS_API_KEY;
+    const apiKey = headerKey || getElevenLabsApiKey();
 
     if (!apiKey) {
       return NextResponse.json({

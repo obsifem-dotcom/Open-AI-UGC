@@ -1,17 +1,19 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_ELEVENLABS_API_KEY, DEFAULT_ELEVENLABS_VOICE_ID } from "@/lib/auth";
+import { getElevenLabsApiKey, DEFAULT_ELEVENLABS_VOICE_ID } from "@/lib/auth";
 import {
   resolveElevenLabsSpeed,
   resolveElevenLabsVoiceId,
   synthesizeSpeechElevenLabs,
 } from "@/lib/elevenlabs";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(req) {
   try {
     const body = await req.json();
     const headerKey = (req.headers.get("x-elevenlabs-api-key") || "").trim();
     const bodyKey = typeof body.elevenLabsApiKey === "string" ? body.elevenLabsApiKey.trim() : "";
-    const apiKey = headerKey || bodyKey || DEFAULT_ELEVENLABS_API_KEY;
+    const apiKey = headerKey || bodyKey || getElevenLabsApiKey();
 
     if (!apiKey) {
       return NextResponse.json(

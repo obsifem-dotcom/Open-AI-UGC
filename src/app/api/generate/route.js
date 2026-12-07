@@ -6,7 +6,7 @@ import {
   DEFAULT_FAL_KEY,
   DEFAULT_MUAPI_KEY,
   DEFAULT_REPLICATE_TOKEN,
-  DEFAULT_ELEVENLABS_API_KEY,
+  getElevenLabsApiKey,
   DEFAULT_ELEVENLABS_VOICE_ID,
   isServerMasterKey,
   isAdminEmail,
@@ -635,7 +635,7 @@ export async function POST(req) {
     const elevenLabsApiKey = (
       (req.headers.get("x-elevenlabs-api-key") || "").trim() ||
       (typeof body.elevenLabsApiKey === "string" ? body.elevenLabsApiKey.trim() : "") ||
-      DEFAULT_ELEVENLABS_API_KEY
+      getElevenLabsApiKey()
     ).trim();
     const shouldUseElevenLabs = Boolean(
       elevenLabsApiKey && voiceEngine !== "kokoro"
