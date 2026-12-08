@@ -729,36 +729,15 @@ async function createReplicateOfficialPrediction({
   return data.id;
 }
 
-function calculateCreditsForDuration(modelId, duration, resolution) {
-  if (
-    modelId === "wan-s2v" ||
-    modelId === "veo-3-fast" ||
-    modelId === "omni-human" ||
-    modelId === "sync-lipsync" ||
-    modelId === "cogvideox-5b" ||
-    modelId === "ltx-video" ||
-    modelId === "animatediff-v3" ||
-    modelId === "hunyuan-video" ||
-    modelId === "stable-video-diffusion"
-  ) {
-    return 0; // Modelos operados con tus cuentas de Replicate + ElevenLabs
+function calculateCreditsForDuration(modelId, duration) {
+  if (modelId === "wan-s2v") return 15;
+  if (modelId === "omni-human") return 25;
+  if (modelId === "veo-3-fast" || modelId === "veo-3-1") {
+    const clips = Math.max(1, Math.ceil((Number(duration) || 8) / 8));
+    return clips * 60;
   }
-  if (modelId === "grok-video") {
-    const rate = resolution === "720p" ? 10 : 5;
-    return duration * rate;
-  }
-  if (modelId === "veo-3-1") {
-    let rate = 500;
-    if (resolution === "1080p") rate = 650;
-    else if (resolution === "4k") rate = 740;
-    return duration * rate;
-  }
-  if (modelId === "happy-horse") {
-    return duration * 36;
-  }
-  if (modelId === "seedance-2") {
-    return duration * 50;
-  }
+  if (modelId === "sync-lipsync") return 8;
+  if (modelId === "ltx-video") return 8;
   return 10;
 }
 

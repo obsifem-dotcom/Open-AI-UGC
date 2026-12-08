@@ -37,6 +37,7 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaCoins } from "react-icons/fa";
 import SeamlessVideoPlayer from "@/components/SeamlessVideoPlayer";
+import DonatelloStudio from "@/components/DonatelloStudio";
 import { getPackageById } from "@/lib/plans";
 import { parseJsonArray, formatCreationResponse } from "@/lib/creations";
 import {
@@ -502,6 +503,7 @@ export default function Home() {
   const [selectedYtChapter, setSelectedYtChapter] = useState(1);
   const [copiedYtMeta, setCopiedYtMeta] = useState(false);
 
+  const [useClassicStudio, setUseClassicStudio] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [uploadedImages, setUploadedImages] = useState([]);
   const [visualPrompt, setVisualPrompt] = useState("");
@@ -2049,8 +2051,23 @@ export default function Home() {
     ctaBadge: overlayCtaBadge.trim() || null,
   };
 
+  if (!useClassicStudio) {
+    return (
+      <div className="h-full w-full overflow-y-auto">
+        <DonatelloStudio onSwitchToClassic={() => setUseClassicStudio(true)} />
+      </div>
+    );
+  }
+
   return (
     <div className="h-full flex flex-row relative overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setUseClassicStudio(false)}
+        className="fixed bottom-4 right-4 z-[999] px-3.5 py-2 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-extrabold shadow-xl cursor-pointer"
+      >
+        ✨ Volver al Nuevo Estudio
+      </button>
       {/* Left Agents Sidebar: full-height scrollable list of AI influencers (desktop) */}
       {isInfluencerMode && (
         <aside className="hidden lg:flex w-72 xl:w-80 flex-shrink-0 flex-col border-r border-glass-border bg-bg-card/60 min-h-0">

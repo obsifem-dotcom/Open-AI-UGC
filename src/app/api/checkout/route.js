@@ -8,6 +8,7 @@ import {
   LemonSqueezyService,
 } from "@/lib/lemonsqueezy";
 import {
+  ADMIN_INITIAL_CREDITS,
   CREDIT_PACKAGES,
   FREE_DEMO_PACKAGE,
   getPackageById,
