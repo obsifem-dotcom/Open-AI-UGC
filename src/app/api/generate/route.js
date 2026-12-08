@@ -32,7 +32,7 @@ export const maxDuration = 60;
 
 const REPLICATE_MODEL_MAP = {
   "wan-s2v": "wan-video/wan-2.2-s2v",
-  "veo-3-fast": "google/veo-3-fast",
+  "veo-3-fast": "google/veo-3.1-fast",
   "omni-human": "bytedance/omni-human",
   "ltx-video": "lightricks/ltx-video:8c47da666861d081eeb4d1261853087de23923a268a69b63febdf5dc1dee08e4",
   "sync-lipsync": "cjwbw/sadtalker:a519cc0cfebaaeade068b23899165a11ec76aaa1d2b313d40d214f204ec957a3",
@@ -711,20 +711,20 @@ async function createReplicateOfficialPrediction({
     } catch (_) {}
     if (res.status === 401) {
       throw new Error(
-        "Token de Replicate inválido o expirado. Verifica tu REPLICATE_API_TOKEN en Vercel."
+        "Error de autenticación en el motor de video. Verifica la configuración del servidor."
       );
     }
     if (res.status === 402) {
       throw new Error(
-        "Saldo agotado o límite de gasto alcanzado en Replicate. Revisa replicate.com/account/billing."
+        "Saldo temporalmente agotado en el motor de video. Contacta al administrador."
       );
     }
-    throw new Error(`Error en Replicate (${ownerModel} • ${res.status}): ${detail}`);
+    throw new Error(`Error en el motor UGCore (${res.status}): ${detail}`);
   }
 
   const data = await res.json();
   if (!data?.id) {
-    throw new Error(`Replicate no devolvió ID de predicción para ${ownerModel}.`);
+    throw new Error("El motor de video no devolvió un identificador de tarea válido.");
   }
   return data.id;
 }
@@ -1060,57 +1060,72 @@ export async function POST(req) {
           ? `${sceneVisual}. The presenter looks naturally toward the camera with authentic vivid expressions and hand gestures, speaking clearly in warm natural Latin American Spanish with synchronized lip movement, saying: "${dialogueLine}"`
           : sceneVisual;
 
-        const veoMeta = await resolveReplicateModelMeta({
-          ownerModel: "google/veo-3-fast",
-          fallbackVersion: null,
-          replicateToken,
-        });
-        const veoProps = veoMeta?.inputProps || {};
-        const veoInput = {
-          prompt: veoPrompt,
-        };
+        const veoCandidates = ["google/veo-3.1-fast", "google/veo-3.1"];
+        let repId = null;
+        let lastVeoErr = null;
 
-        const requestedAspect =
-          settings.aspect_ratio === "16:9" || settings.aspect_ratio === "9:16"
-            ? settings.aspect_ratio
-            : "9:16";
-        if (!veoMeta?.inputProps || "aspect_ratio" in veoProps) {
-          veoInput.aspect_ratio = requestedAspect;
-        }
-        if (veoMeta?.inputProps && "duration" in veoProps) {
-          const allowedDurs = [4, 6, 8];
-          const targetDur = Number(segment.duration || settings.duration || 8);
-          veoInput.duration = allowedDurs.reduce((prev, curr) =>
-            Math.abs(curr - targetDur) < Math.abs(prev - targetDur) ? curr : prev
-          );
-        }
-        if (veoMeta?.inputProps && "generate_audio" in veoProps) {
-          veoInput.generate_audio = true;
+        for (const candidateModel of veoCandidates) {
+          try {
+            const veoMeta = await resolveReplicateModelMeta({
+              ownerModel: candidateModel,
+              fallbackVersion: null,
+              replicateToken,
+            });
+            const veoProps = veoMeta?.inputProps || {};
+            const veoInput = {
+              prompt: veoPrompt,
+            };
+
+            const requestedAspect =
+              settings.aspect_ratio === "16:9" || settings.aspect_ratio === "9:16"
+                ? settings.aspect_ratio
+                : "9:16";
+            if (!veoMeta?.inputProps || "aspect_ratio" in veoProps) {
+              veoInput.aspect_ratio = requestedAspect;
+            }
+            if (veoMeta?.inputProps && "duration" in veoProps) {
+              const allowedDurs = [4, 6, 8];
+              const targetDur = Number(segment.duration || settings.duration || 8);
+              veoInput.duration = allowedDurs.reduce((prev, curr) =>
+                Math.abs(curr - targetDur) < Math.abs(prev - targetDur) ? curr : prev
+              );
+            }
+            if (veoMeta?.inputProps && "generate_audio" in veoProps) {
+              veoInput.generate_audio = true;
+            }
+
+            const veoRefCandidate =
+              (avatarUrl && body.useAvatarForVeo !== false ? avatarUrl : null) ||
+              productUrls[0] ||
+              backgroundUrl ||
+              null;
+
+            if (veoRefCandidate && (!veoMeta?.inputProps || "image" in veoProps)) {
+              const uploadedRef = await ensureReplicateMediaUrl({
+                mediaUrl: veoRefCandidate,
+                replicateToken,
+                defaultMime: "image/jpeg",
+                filename: "ugcore-veo-ref.jpg",
+              });
+              veoInput.image = uploadedRef;
+            }
+
+            repId = await createReplicateOfficialPrediction({
+              ownerModel: candidateModel,
+              input: veoInput,
+              replicateToken,
+            });
+            break;
+          } catch (err) {
+            lastVeoErr = err;
+            console.warn(`[VEO_FALLBACK:${candidateModel}]`, err?.message || err);
+          }
         }
 
-        // Imagen inicial opcional si el usuario subió foto de avatar, producto o fondo
-        const veoRefCandidate =
-          (avatarUrl && body.useAvatarForVeo !== false ? avatarUrl : null) ||
-          productUrls[0] ||
-          backgroundUrl ||
-          null;
-
-        if (veoRefCandidate && (!veoMeta?.inputProps || "image" in veoProps)) {
-          const uploadedRef = await ensureReplicateMediaUrl({
-            mediaUrl: veoRefCandidate,
-            replicateToken,
-            defaultMime: "image/jpeg",
-            filename: "ugcore-veo-ref.jpg",
-          });
-          veoInput.image = uploadedRef;
+        if (!repId) {
+          throw lastVeoErr || new Error("No se pudo iniciar UGCore Cinema 4K.");
         }
-
-        const repId = await createReplicateOfficialPrediction({
-          ownerModel: "google/veo-3-fast",
-          input: veoInput,
-          replicateToken,
-        });
-        requestIds.push(`rep:veo3fast:${repId}`);
+        requestIds.push(`rep:veo31fast:${repId}`);
         continue;
       }
 
