@@ -518,6 +518,20 @@ export default function Home() {
             if (!activeStatuses.includes(data.status)) {
               clearInterval(interval);
             }
+          } else if (res.status === 401 || res.status === 403 || res.status === 404) {
+            const errData = await res.json().catch(() => ({}));
+            setLastGeneration((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: "failed",
+                    error:
+                      errData.error ||
+                      `No se pudo consultar el estado del video (HTTP ${res.status}). Revisa tu panel en replicate.com/predictions.`,
+                  }
+                : prev
+            );
+            clearInterval(interval);
           }
         } catch (error) {
           console.error("Polling error:", error);

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
-import { authOptions, DEFAULT_FAL_KEY, DEFAULT_MUAPI_KEY, getReplicateToken, isServerMasterKey } from "@/lib/auth";
+import { authOptions, DEFAULT_FAL_KEY, DEFAULT_MUAPI_KEY, getReplicateToken, isServerMasterKey, isAdminEmail } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parseJsonArray, formatCreationResponse } from "@/lib/creations";
 import {
@@ -86,7 +86,20 @@ async function checkReplicateRequestStatus({ predictionId, replicateToken }) {
         Authorization: `Bearer ${replicateToken}`,
         "Content-Type": "application/json",
       },
+      cache: "no-store",
     });
+    if (res.status === 401 || res.status === 403) {
+      return {
+        status: "failed",
+        error: "Token de Replicate inválido o sin permisos al consultar el video.",
+      };
+    }
+    if (res.status === 404) {
+      return {
+        status: "failed",
+        error: "Predicción no encontrada en Replicate. Por favor intenta generar de nuevo.",
+      };
+    }
     if (!res.ok) return { status: "processing" };
     const data = await res.json();
     if (data.status === "succeeded") {
@@ -95,13 +108,20 @@ async function checkReplicateRequestStatus({ predictionId, replicateToken }) {
         videoUrl = data.output;
       } else if (Array.isArray(data.output) && data.output.length > 0 && typeof data.output[0] === "string") {
         videoUrl = data.output[0];
+      } else if (data.output && typeof data.output === "object") {
+        const candidate = data.output.video || data.output.url || data.output.mp4;
+        if (typeof candidate === "string" && candidate.startsWith("http")) {
+          videoUrl = candidate;
+        }
       }
       return { status: "completed", url: videoUrl };
     }
     if (data.status === "failed" || data.status === "canceled") {
       return { status: "failed", error: data.error || "Error al procesar en Replicate" };
     }
-    return { status: "processing" };
+    return {
+      status: data.status === "starting" ? "starting" : "processing",
+    };
   } catch (err) {
     console.error("[REPLICATE_CHECK_STATUS_ERROR]", err);
     return { status: "processing" };
@@ -182,7 +202,10 @@ export async function GET(req, { params }) {
     }
 
     const isAdmin = Boolean(
-      session?.user && (session.user.isAdmin || session.user.role === "admin")
+      session?.user &&
+        (session.user.isAdmin ||
+          session.user.role === "admin" ||
+          isAdminEmail(session.user.email))
     );
     if (
       isDbRecord &&

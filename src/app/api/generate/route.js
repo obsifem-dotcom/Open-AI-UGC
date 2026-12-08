@@ -964,14 +964,14 @@ export async function POST(req) {
             segments.length === 1 ? userScript : ""
           );
 
-          // 2. Componer la imagen 9:16 integrando fondo + avatar + producto si hay fondo o producto
+          // 2. Componer la imagen 9:16 (540x960 para renderizado ~2x más rápido y estable en GPU de Replicate)
           const compositedImage = await compositeAvatarWithBackground({
             avatarUrl: effectiveAvatarUrl,
             backgroundUrl,
             productUrl: productUrls[0] || null,
             replicateToken,
-            width: 720,
-            height: 1280,
+            width: 540,
+            height: 960,
           });
 
           const finalSourceImage =
