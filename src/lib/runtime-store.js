@@ -76,7 +76,7 @@ async function tryDbQuery(fn) {
 
 export function encodeStatelessCreationId(requestIds, modelId = "grok-video") {
   const arr = Array.isArray(requestIds) ? requestIds : [requestIds];
-  if (arr.length === 1) {
+  if (arr.length === 1 && /^[A-Za-z0-9_-]+$/.test(String(arr[0]))) {
     return `mu_${arr[0]}`;
   }
   const payload = JSON.stringify({ r: arr, m: modelId });

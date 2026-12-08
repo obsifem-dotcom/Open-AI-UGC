@@ -510,7 +510,7 @@ export default function Home() {
     if (lastGeneration && activeStatuses.includes(lastGeneration.status)) {
       interval = setInterval(async () => {
         try {
-          const res = await fetch(`/api/creations/${lastGeneration.id}`);
+          const res = await fetch(`/api/creations/${encodeURIComponent(lastGeneration.id)}`);
           if (res.ok) {
             const data = await res.json();
             setLastGeneration(data);

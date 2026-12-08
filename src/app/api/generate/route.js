@@ -998,7 +998,7 @@ export async function POST(req) {
             if (!repId) {
               throw new Error("Replicate no devolvió un ID de predicción para el avatar.");
             }
-            requestIds.push(`rep:cjwbw/sadtalker:${repId}`);
+            requestIds.push(`rep:sadtalker:${repId}`);
             continue;
           }
 
@@ -1151,7 +1151,8 @@ export async function POST(req) {
         if (!repId) {
           throw new Error("Replicate no devolvió un ID de predicción válido.");
         }
-        requestIds.push(`rep:${repModel}:${repId}`);
+        const safeModelSlug = String(repModel).split(":")[0].replace(/[^A-Za-z0-9_-]/g, "_");
+        requestIds.push(`rep:${safeModelSlug}:${repId}`);
         continue;
       }
 
