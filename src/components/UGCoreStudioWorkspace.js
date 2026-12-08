@@ -281,10 +281,23 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
         if (res.ok) {
           const data = await res.json();
           setActiveVideoGen(data);
+          syncToGalleryArchive({
+            id: data.id || activeVideoGen.id,
+            type: "video",
+            status: data.status,
+            url: data.url || null,
+            urls: data.urls || [],
+            title: data.title || activeVideoGen.title,
+            prompt: data.prompt || activeVideoGen.prompt || activeVideoGen.title,
+            modelId: data.modelId || videoModelId,
+            aspectRatio: data.aspectRatio || aspectRatio,
+            duration: data.duration || 8,
+            error: data.error || null,
+          });
           if (!activeStatuses.includes(data.status)) {
             clearInterval(interval);
             if (data.status === "completed") {
-              toast.success("🎬 ¡Tu video está listo! Toca el reproductor para activar el sonido.");
+              toast.success("🎬 ¡Tu video está listo y guardado en Mi Biblioteca!");
             }
           }
         } else if (res.status === 401 || res.status === 403 || res.status === 404) {
@@ -303,6 +316,7 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
       } catch (_) {}
     }, 3500);
     return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVideoGen]);
 
   // Stop Full Video Player cleanly on unmount
@@ -317,6 +331,34 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
     if (typeof remaining === "number" && !isAdmin) {
       updateSession({ credits: remaining }).catch(() => {});
     }
+  };
+
+  // Sincroniza automáticamente cada video, imagen, audio o proyecto en Mi Biblioteca (/gallery)
+  const syncToGalleryArchive = (creationObj) => {
+    if (!creationObj || !creationObj.id || typeof window === "undefined") return;
+    try {
+      const email = session?.user?.email || null;
+      const cleanEmail = email
+        ? email.toLowerCase().trim().replace(/[^a-z0-9]/g, "_")
+        : "guest";
+      const key = `ugcore_creations_${cleanEmail}_v1`;
+      const enriched = {
+        userId: session?.user?.id || null,
+        userEmail: email,
+        createdAt: new Date().toISOString(),
+        ...creationObj,
+      };
+      const raw = window.localStorage.getItem(key);
+      const list = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(list) ? list : [];
+      const idx = arr.findIndex((c) => c.id === creationObj.id);
+      const merged = idx >= 0 ? { ...arr[idx], ...enriched } : enriched;
+      const next =
+        idx >= 0
+          ? [merged, ...arr.filter((_, i) => i !== idx)]
+          : [merged, ...arr];
+      window.localStorage.setItem(key, JSON.stringify(next.slice(0, 60)));
+    } catch (_) {}
   };
 
   // Upload helper with automatic compression
@@ -445,14 +487,21 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
       }
 
       syncCredits(data.remainingCredits);
-      setActiveVideoGen({
+      const newGen = {
         id: data.creationId || data.id,
+        type: "video",
         status: data.status || "processing",
         url: data.url || null,
         urls: data.urls || [],
         title: (spokenScript || visualPrompt).slice(0, 60),
-      });
-      toast.success("🚀 Video enviado al motor UGCore GPU. Aparecerá aquí en unos momentos.");
+        prompt: (spokenScript || visualPrompt).trim(),
+        modelId: videoModelId,
+        aspectRatio,
+        duration: 8,
+      };
+      setActiveVideoGen(newGen);
+      syncToGalleryArchive(newGen);
+      toast.success("🚀 Video enviado al motor UGCore GPU. También quedará guardado en Mi Biblioteca.");
     } catch (err) {
       toast.error(err?.message || "Error al generar el video.");
     } finally {
@@ -592,6 +641,17 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
       setFullScenes((prev) =>
         prev.map((s, i) => (i === sceneIndex ? updated : s))
       );
+      syncToGalleryArchive({
+        id: `full_${(fullTitle || "proyecto").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)}_${sceneIndex + 1}`,
+        type: "image",
+        status: "completed",
+        url: imgData.imageUrl,
+        title: `${fullTitle || "Creador Completo"} · ${target.title}`,
+        prompt: target.spokenScript || target.visualPrompt,
+        modelId: "full-video-creator",
+        aspectRatio: fullAspect,
+        duration: target.durationSeconds || 10,
+      });
       return updated;
     } catch (err) {
       setFullScenes((prev) =>
@@ -926,17 +986,25 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
         throw new Error(data.error || "Error generando imagen.");
       }
       syncCredits(data.remainingCredits);
-      setGeneratedImages((prev) => [
-        {
-          id: `img-${Date.now()}`,
-          url: data.imageUrl,
-          prompt: imgPrompt.trim(),
-          aspectRatio: imgAspect,
-          mode: imgMode,
-        },
-        ...prev,
-      ]);
-      toast.success("🖼️ ¡Imagen HD generada!");
+      const imgRecord = {
+        id: `img-${Date.now()}`,
+        url: data.imageUrl,
+        prompt: imgPrompt.trim(),
+        aspectRatio: imgAspect,
+        mode: imgMode,
+      };
+      setGeneratedImages((prev) => [imgRecord, ...prev]);
+      syncToGalleryArchive({
+        id: imgRecord.id,
+        type: "image",
+        status: "completed",
+        url: data.imageUrl,
+        title: imgPrompt.trim().slice(0, 60),
+        prompt: imgPrompt.trim(),
+        modelId: imgMode === "kontext" ? "scene-fusion" : "vision-hd",
+        aspectRatio: imgAspect,
+      });
+      toast.success("🖼️ ¡Imagen HD generada y guardada en Mi Biblioteca!");
     } catch (err) {
       toast.error(err?.message || "No se pudo generar la imagen.");
     } finally {
@@ -1007,16 +1075,24 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
         throw new Error(data.error || "Error generando música.");
       }
       syncCredits(data.remainingCredits);
-      setGeneratedTracks((prev) => [
-        {
-          id: `m-${Date.now()}`,
-          url: data.audioUrl,
-          prompt: musicPrompt.trim(),
-          duration: musicDuration,
-        },
-        ...prev,
-      ]);
-      toast.success("🎵 ¡Pista musical generada!");
+      const trackRecord = {
+        id: `m-${Date.now()}`,
+        url: data.audioUrl,
+        prompt: musicPrompt.trim(),
+        duration: musicDuration,
+      };
+      setGeneratedTracks((prev) => [trackRecord, ...prev]);
+      syncToGalleryArchive({
+        id: trackRecord.id,
+        type: "audio",
+        status: "completed",
+        url: data.audioUrl,
+        title: `Música IA (${musicDuration}s)`,
+        prompt: musicPrompt.trim(),
+        modelId: "ugcore-music",
+        duration: musicDuration,
+      });
+      toast.success("🎵 ¡Pista musical generada y guardada en Mi Biblioteca!");
     } catch (err) {
       toast.error(err?.message || "Error generando música IA.");
     } finally {

@@ -696,14 +696,35 @@ export default function GalleryPage() {
                 >
                   {item.status === "completed" && getPlayableUrl(item) ? (
                     <>
-                      <video
-                        src={getPlayableUrl(item)}
-                        className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                        muted
-                        autoPlay
-                        loop
-                        playsInline
-                      />
+                      {item.type === "image" ? (
+                        <img
+                          src={getPlayableUrl(item)}
+                          alt={item.title || "Imagen UGCore"}
+                          className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                        />
+                      ) : item.type === "audio" ? (
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-violet-950 via-indigo-950 to-slate-950 p-6 gap-3">
+                          <span className="text-4xl">🎵</span>
+                          <span className="text-xs font-extrabold text-violet-200 text-center">
+                            {item.title || "Audio / Música UGCore"}
+                          </span>
+                          <audio
+                            controls
+                            src={getPlayableUrl(item)}
+                            className="w-full max-w-[240px] h-9"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        </div>
+                      ) : (
+                        <video
+                          src={getPlayableUrl(item)}
+                          className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                          muted
+                          autoPlay
+                          loop
+                          playsInline
+                        />
+                      )}
                       <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
                         <div className="flex flex-wrap items-center gap-1">
                           {item.isShowcase ? (
@@ -827,15 +848,35 @@ export default function GalleryPage() {
               <div className="flex w-full md:w-[58%] min-h-[320px] md:min-h-[520px] bg-black border-b md:border-b-0 md:border-r border-glass-border items-center justify-center">
                 {selectedCreation.status === "completed" &&
                 (selectedCreation.url || (selectedCreation.urls && selectedCreation.urls.length > 0) || getPlayableUrl(selectedCreation)) ? (
-                  <SeamlessVideoPlayer
-                    url={getPlayableUrl(selectedCreation) || selectedCreation.url}
-                    urls={selectedCreation.urls}
-                    className="h-full w-full object-contain max-h-[75vh]"
-                    showSceneBar={true}
-                    showDownloadButton={true}
-                    muted={false}
-                    title={`ugcore-${selectedCreation.id}`}
-                  />
+                  selectedCreation.type === "image" ? (
+                    <img
+                      src={getPlayableUrl(selectedCreation) || selectedCreation.url}
+                      alt={selectedCreation.title || "Imagen UGCore"}
+                      className="h-full w-full object-contain max-h-[75vh]"
+                    />
+                  ) : selectedCreation.type === "audio" ? (
+                    <div className="p-8 flex flex-col items-center gap-4 text-center">
+                      <span className="text-5xl">🎵</span>
+                      <h3 className="text-base font-bold text-white">
+                        {selectedCreation.title || "Pista de Audio UGCore"}
+                      </h3>
+                      <audio
+                        controls
+                        src={getPlayableUrl(selectedCreation) || selectedCreation.url}
+                        className="w-full max-w-md"
+                      />
+                    </div>
+                  ) : (
+                    <SeamlessVideoPlayer
+                      url={getPlayableUrl(selectedCreation) || selectedCreation.url}
+                      urls={selectedCreation.urls}
+                      className="h-full w-full object-contain max-h-[75vh]"
+                      showSceneBar={true}
+                      showDownloadButton={true}
+                      muted={false}
+                      title={`ugcore-${selectedCreation.id}`}
+                    />
+                  )
                 ) : selectedCreation.status === "failed" ? (
                   <div className="w-full h-full flex flex-col items-center justify-center gap-4 p-8 text-center">
                     <FiAlertCircle className="text-rose-500 text-5xl" />
