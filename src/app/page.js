@@ -29,6 +29,7 @@ import {
   FiVolume2,
   FiSquare,
   FiPlay,
+  FiStar,
 } from "react-icons/fi";
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
@@ -72,12 +73,64 @@ import {
 
 const MODELS = [
   {
-    id: "sync-lipsync",
-    name: "Avatar UGC con Voz y Sonido (Replicate)",
-    type: "AVATAR & VOZ",
-    badge: "Voz en Español + LipSync",
+    id: "wan-s2v",
+    name: "⭐ Avatar Creativo HD + Voz ElevenLabs (Wan 2.2)",
+    type: "CREATIVO + VOZ HD",
+    badge: "Recomendado • ~$0.02/seg",
     icon: FiZap,
-    description: "Sube tu foto o avatar y escribe tu guion. Sintetiza la voz en español HD y anima los labios sincronizados con audio y sonido real.",
+    description: "Obedece tu Prompt Visual (Caja 1) con movimiento natural de cuerpo, manos, cámara y contexto vivo + tu voz real de ElevenLabs (Caja 2).",
+    supportsTextToVideo: true,
+    isOpenSource: false,
+    maxClipDuration: 15,
+    minClipDuration: 3,
+    defaultDuration: 8,
+    params: {
+      aspect_ratio: { options: ["9:16", "16:9", "1:1"], default: "9:16" },
+      duration: { min: 3, max: 15, default: 8 },
+    },
+  },
+  {
+    id: "veo-3-fast",
+    name: "🎬 Cine Realista con Contexto y Audio (Google Veo 3 Fast)",
+    type: "CINE + CONTEXTO VIVO",
+    badge: "Hiperrealista • ~$0.15/seg",
+    icon: FiFilm,
+    description: "Crea videos vívidos, hiperrealistas y cinematográficos con entornos, objetos y luz real según tu Prompt Visual (Caja 1) + diálogo hablado (Caja 2) con audio nativo.",
+    supportsTextToVideo: true,
+    isOpenSource: false,
+    maxClipDuration: 8,
+    minClipDuration: 4,
+    defaultDuration: 8,
+    fixedClipDuration: 8,
+    params: {
+      aspect_ratio: { options: ["9:16", "16:9"], default: "9:16" },
+      duration: { min: 4, max: 8, default: 8 },
+    },
+  },
+  {
+    id: "omni-human",
+    name: "💎 Actuación Humana Ultra-Realista + ElevenLabs (Omni-Human)",
+    type: "ACTUACIÓN HUMANA HD",
+    badge: "Ultra-Realista • ~$0.14/seg",
+    icon: FiStar,
+    description: "Actuación corporal y gestos de altísimo realismo a partir de tu foto y tu voz real de ElevenLabs (Caja 2).",
+    supportsTextToVideo: true,
+    isOpenSource: false,
+    maxClipDuration: 15,
+    minClipDuration: 3,
+    defaultDuration: 8,
+    params: {
+      aspect_ratio: { options: ["9:16", "16:9", "1:1"], default: "9:16" },
+      duration: { min: 3, max: 15, default: 8 },
+    },
+  },
+  {
+    id: "sync-lipsync",
+    name: "⚡ Avatar Básico Económico (SadTalker)",
+    type: "PRUEBA ECONÓMICA",
+    badge: "Solo rostro • ~$0.02",
+    icon: FiMic,
+    description: "Opción económica para pruebas rápidas: anima el rostro y los labios sobre tu foto fija + fondo con tu voz de ElevenLabs.",
     supportsTextToVideo: true,
     isOpenSource: false,
     maxClipDuration: 15,
@@ -90,11 +143,11 @@ const MODELS = [
   },
   {
     id: "ltx-video",
-    name: "LTX-Video (B-Roll de Producto / Cinemático)",
-    type: "B-ROLL / PRODUCTO",
-    badge: "NVIDIA Ultra-Fast (~$0.02)",
+    name: "🎥 B-Roll de Producto / Cinemático sin Voz (LTX-Video)",
+    type: "B-ROLL / SOLO VISUAL",
+    badge: "Sin voz • ~$0.02",
     icon: FiVideo,
-    description: "Acelerado con GPUs NVIDIA en Replicate. Genera tomas de producto en movimiento, B-Roll de alta fidelidad y escenas cinemáticas sin voz hablada.",
+    description: "Genera tomas de producto en movimiento, B-Roll y escenas cinemáticas sin voz hablada usando tu Prompt Visual (Caja 1).",
     supportsTextToVideo: true,
     isOpenSource: true,
     maxClipDuration: 15,
@@ -451,6 +504,7 @@ export default function Home() {
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [uploadedImages, setUploadedImages] = useState([]);
+  const [visualPrompt, setVisualPrompt] = useState("");
   const [prompt, setPrompt] = useState("");
   const [lastGeneration, setLastGeneration] = useState(null);
   const fileInputRef = useRef(null);
@@ -1835,8 +1889,10 @@ export default function Home() {
         }
       }
 
-      if (!finalPrompt) {
-        toast.error("Por favor escribe tu guion o instrucciones antes de generar.");
+      if (!finalPrompt && !visualPrompt.trim()) {
+        toast.error(
+          "Escribe el Prompt Visual (Caja 1) y/o el Guion Hablado (Caja 2) antes de generar."
+        );
         setIsGenerating(false);
         return;
       }
@@ -1846,7 +1902,9 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           modelId: selectedModel.id,
-          prompt: finalPrompt,
+          prompt: finalPrompt || visualPrompt.trim(),
+          visualPrompt: visualPrompt.trim(),
+          spokenScript: prompt.trim(),
           userScript: prompt.trim(),
           settings: requestSettings,
           scenes: activeScenes,
@@ -4340,33 +4398,60 @@ export default function Home() {
                 ))}
               </div>
             ) : (
-              <div className="p-4 flex items-center gap-2 pb-0">
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="p-1.5 rounded hover:bg-glass-hover text-muted hover:text-foreground transition-colors"
-                  title="Subir foto de tu producto, servicio o referencia"
-                >
-                  <FiImage size={20} className="text-sm" />
-                </button>
-                <textarea
-                  value={prompt}
-                  onChange={(e) => {
-                    setPrompt(e.target.value);
-                    e.target.style.height = "auto";
-                    e.target.style.height = e.target.scrollHeight + "px";
-                  }}
-                  placeholder={
-                    isInfluencerMode
-                      ? `Guion para ${selectedInfluencer?.name || "tu Influencer IA"} (o llena los datos arriba y presiona 'Armar Guion' / Generar)...`
-                      : videoMode === "long"
-                        ? `Modo Video Largo (${longTotalDuration}s): pega tu guion largo o separa párrafos con Enter para cada escena...`
-                        : selectedModel.name
-                          ? `Usando ${selectedModel.name}... Escribe tu guion...`
-                          : "Elige un modelo y escribe tu guion..."
-                  }
-                  className="w-full bg-transparent border-none outline-none text-xs font-medium text-foreground placeholder-muted resize-none max-h-[180px] overflow-y-auto no-scrollbar"
-                  rows={videoMode === "long" || isInfluencerMode ? 2 : 1}
-                />
+              <div className="p-4 pb-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* CAJA 1: Prompt Visual / Dirección Creativa (NUNCA se lee en voz alta) */}
+                <div className="rounded-xl border border-violet-500/35 bg-violet-950/10 p-3 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wide text-violet-300">
+                        🎬 1. Prompt Visual y Escena
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[9px] font-bold">
+                        NO se lee en voz alta
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="p-1 rounded hover:bg-glass-hover text-muted hover:text-foreground transition-colors cursor-pointer"
+                      title="Subir foto de tu producto, servicio o referencia"
+                    >
+                      <FiImage size={16} />
+                    </button>
+                  </div>
+                  <textarea
+                    value={visualPrompt}
+                    onChange={(e) => setVisualPrompt(e.target.value)}
+                    placeholder="Describe TODO lo que quieres que aparezca y suceda en el video: lugar, contexto, objetos (ej. cuencos, plantas, velas), luz cálida, ropa, gestos de manos, expresión y movimiento de cámara..."
+                    className="w-full bg-transparent border-none outline-none text-xs font-medium text-foreground placeholder-muted/80 resize-none min-h-[78px] max-h-[180px] overflow-y-auto no-scrollbar leading-relaxed"
+                    rows={3}
+                  />
+                </div>
+
+                {/* CAJA 2: Guion Hablado Exacto (LO ÚNICO que dice la voz) */}
+                <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/10 p-3 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-300">
+                        🎙️ 2. Guion Hablado (Texto)
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[9px] font-bold">
+                        SOLO lo que dice la voz
+                      </span>
+                    </div>
+                  </div>
+                  <textarea
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    placeholder={
+                      selectedModel.id === "ltx-video"
+                        ? "Este modelo es solo visual (sin voz). Usa la Caja 1 para tu escena."
+                        : "Escribe ÚNICAMENTE las palabras exactas que dirá la voz (ej: Hola, ¿sientes que el estrés no te deja descansar? Hoy te invito a vivir una sesión de calma profunda...)"
+                    }
+                    className="w-full bg-transparent border-none outline-none text-xs font-medium text-foreground placeholder-muted/80 resize-none min-h-[78px] max-h-[180px] overflow-y-auto no-scrollbar leading-relaxed"
+                    rows={3}
+                  />
+                </div>
               </div>
             )}
 

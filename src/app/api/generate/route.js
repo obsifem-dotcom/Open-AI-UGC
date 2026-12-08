@@ -31,6 +31,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const REPLICATE_MODEL_MAP = {
+  "wan-s2v": "wan-video/wan-2.2-s2v",
+  "veo-3-fast": "google/veo-3-fast",
+  "omni-human": "bytedance/omni-human",
   "ltx-video": "lightricks/ltx-video:8c47da666861d081eeb4d1261853087de23923a268a69b63febdf5dc1dee08e4",
   "sync-lipsync": "cjwbw/sadtalker:a519cc0cfebaaeade068b23899165a11ec76aaa1d2b313d40d214f204ec957a3",
   "cogvideox-5b": "lucataco/cogvideox-5b:04e6378e99b0c202517865768cf3d5f9923838421b1933ec09c3143c72b8c566",
@@ -59,6 +62,33 @@ const FAL_MODEL_MAP = {
 };
 
 const MODEL_ENDPOINTS = {
+  "wan-s2v": {
+    imageToVideo: "/api/v1/wan-s2v-image-to-video",
+    textToVideo: "/api/v1/wan-s2v-text-to-video",
+    imageField: "image",
+    minDuration: 3,
+    maxDuration: 15,
+    defaultDuration: 8,
+    isOpenSource: false,
+  },
+  "veo-3-fast": {
+    imageToVideo: "/api/v1/veo3-fast-image-to-video",
+    textToVideo: "/api/v1/veo3-fast-text-to-video",
+    imageField: "image",
+    minDuration: 4,
+    maxDuration: 8,
+    defaultDuration: 8,
+    isOpenSource: false,
+  },
+  "omni-human": {
+    imageToVideo: "/api/v1/omni-human-image-to-video",
+    textToVideo: "/api/v1/omni-human-text-to-video",
+    imageField: "image",
+    minDuration: 3,
+    maxDuration: 15,
+    defaultDuration: 8,
+    isOpenSource: false,
+  },
   "sync-lipsync": {
     imageToVideo: "/api/v1/sync-lipsync-image-to-video",
     textToVideo: "/api/v1/sync-lipsync-text-to-video",
@@ -631,8 +661,79 @@ function buildSadTalkerInput({ sourceImage, drivenAudio, inputProps }) {
   };
 }
 
+async function createReplicateOfficialPrediction({
+  ownerModel,
+  fallbackVersion = null,
+  input,
+  replicateToken,
+}) {
+  // 1. Intentar endpoint oficial de Replicate (/v1/models/{owner}/{name}/predictions)
+  let res = await fetch(
+    `https://api.replicate.com/v1/models/${ownerModel}/predictions`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${replicateToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ input }),
+    }
+  );
+
+  // 2. Si el modelo requiere versión explícita (modelos comunitarios), resolver latest_version.id
+  if (res.status === 404 || res.status === 422) {
+    const meta = await resolveReplicateModelMeta({
+      ownerModel,
+      fallbackVersion,
+      replicateToken,
+    });
+    if (meta?.versionId) {
+      res = await fetch("https://api.replicate.com/v1/predictions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${replicateToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          version: meta.versionId,
+          input,
+        }),
+      });
+    }
+  }
+
+  if (!res.ok) {
+    const errText = await res.text();
+    let detail = errText;
+    try {
+      const parsed = JSON.parse(errText);
+      detail = parsed.detail || parsed.error || errText;
+    } catch (_) {}
+    if (res.status === 401) {
+      throw new Error(
+        "Token de Replicate inválido o expirado. Verifica tu REPLICATE_API_TOKEN en Vercel."
+      );
+    }
+    if (res.status === 402) {
+      throw new Error(
+        "Saldo agotado o límite de gasto alcanzado en Replicate. Revisa replicate.com/account/billing."
+      );
+    }
+    throw new Error(`Error en Replicate (${ownerModel} • ${res.status}): ${detail}`);
+  }
+
+  const data = await res.json();
+  if (!data?.id) {
+    throw new Error(`Replicate no devolvió ID de predicción para ${ownerModel}.`);
+  }
+  return data.id;
+}
+
 function calculateCreditsForDuration(modelId, duration, resolution) {
   if (
+    modelId === "wan-s2v" ||
+    modelId === "veo-3-fast" ||
+    modelId === "omni-human" ||
     modelId === "sync-lipsync" ||
     modelId === "cogvideox-5b" ||
     modelId === "ltx-video" ||
@@ -640,7 +741,7 @@ function calculateCreditsForDuration(modelId, duration, resolution) {
     modelId === "hunyuan-video" ||
     modelId === "stable-video-diffusion"
   ) {
-    return 0; // Modelos Gratuitos con clave Fal.ai del usuario
+    return 0; // Modelos operados con tus cuentas de Replicate + ElevenLabs
   }
   if (modelId === "grok-video") {
     const rate = resolution === "720p" ? 10 : 5;
@@ -722,8 +823,14 @@ export async function POST(req) {
     const { modelId } = body;
     const rawPrompt =
       typeof body.prompt === "string" ? body.prompt.trim() : "";
+    const visualPrompt =
+      typeof body.visualPrompt === "string" ? body.visualPrompt.trim() : "";
     const userScript =
-      typeof body.userScript === "string" ? body.userScript.trim() : "";
+      typeof body.spokenScript === "string" && body.spokenScript.trim()
+        ? body.spokenScript.trim()
+        : typeof body.userScript === "string"
+        ? body.userScript.trim()
+        : "";
     const avatarUrl = isValidMediaUri(body.avatarUrl)
       ? body.avatarUrl.trim()
       : null;
@@ -833,7 +940,7 @@ export async function POST(req) {
         : "";
 
     const segments = buildSegments({
-      prompt: rawPrompt,
+      prompt: rawPrompt || visualPrompt,
       settings,
       scenes,
       model,
@@ -952,13 +1059,99 @@ export async function POST(req) {
     const activeImages = images && images.length > 0 ? images : [effectiveAvatarUrl];
 
     for (const segment of segments) {
-      // Si el modelo es LipSync, o hay avatar, o se solicitó modo avatar/influencer: generar con audio y labios sincronizados
-      const hasAvatarImage = Boolean(effectiveAvatarUrl);
-      const isLipSyncRequested = modelId === "sync-lipsync" || body.creationStyleMode === "avatar" || (hasAvatarImage && body.creationStyleMode !== "cinematic");
+      // =========================================================================
+      // RUTA A: GOOGLE VEO 3 FAST (Videos cinematográficos vívidos, contextos ricos + audio y voz nativa en español)
+      // =========================================================================
+      if (activeEngine === "replicate" && (modelId === "veo-3-fast" || modelId === "veo-3-1")) {
+        const sceneVisual =
+          visualPrompt ||
+          segment.prompt
+            .replace(/\[.*?\]/g, "")
+            .replace(/Audio Synthesizer:[^.]*\./gi, "")
+            .replace(/\s+/g, " ")
+            .trim() ||
+          "Cinematic hyper-realistic vertical video, warm natural studio light, vivid organic textures, smooth steady handheld camera";
 
-      if (hasAvatarImage && isLipSyncRequested) {
+        const dialogueLine =
+          segments.length === 1 && userScript
+            ? userScript
+            : "";
+
+        const veoPrompt = dialogueLine
+          ? `${sceneVisual}. The presenter looks naturally toward the camera with authentic vivid expressions and hand gestures, speaking clearly in warm natural Latin American Spanish with synchronized lip movement, saying: "${dialogueLine}"`
+          : sceneVisual;
+
+        const veoMeta = await resolveReplicateModelMeta({
+          ownerModel: "google/veo-3-fast",
+          fallbackVersion: null,
+          replicateToken,
+        });
+        const veoProps = veoMeta?.inputProps || {};
+        const veoInput = {
+          prompt: veoPrompt,
+        };
+
+        const requestedAspect =
+          settings.aspect_ratio === "16:9" || settings.aspect_ratio === "9:16"
+            ? settings.aspect_ratio
+            : "9:16";
+        if (!veoMeta?.inputProps || "aspect_ratio" in veoProps) {
+          veoInput.aspect_ratio = requestedAspect;
+        }
+        if (veoMeta?.inputProps && "duration" in veoProps) {
+          const allowedDurs = [4, 6, 8];
+          const targetDur = Number(segment.duration || settings.duration || 8);
+          veoInput.duration = allowedDurs.reduce((prev, curr) =>
+            Math.abs(curr - targetDur) < Math.abs(prev - targetDur) ? curr : prev
+          );
+        }
+        if (veoMeta?.inputProps && "generate_audio" in veoProps) {
+          veoInput.generate_audio = true;
+        }
+
+        // Imagen inicial opcional si el usuario subió foto de avatar, producto o fondo
+        const veoRefCandidate =
+          (avatarUrl && body.useAvatarForVeo !== false ? avatarUrl : null) ||
+          productUrls[0] ||
+          backgroundUrl ||
+          null;
+
+        if (veoRefCandidate && (!veoMeta?.inputProps || "image" in veoProps)) {
+          const uploadedRef = await ensureReplicateMediaUrl({
+            mediaUrl: veoRefCandidate,
+            replicateToken,
+            defaultMime: "image/jpeg",
+            filename: "ugcore-veo-ref.jpg",
+          });
+          veoInput.image = uploadedRef;
+        }
+
+        const repId = await createReplicateOfficialPrediction({
+          ownerModel: "google/veo-3-fast",
+          input: veoInput,
+          replicateToken,
+        });
+        requestIds.push(`rep:veo3fast:${repId}`);
+        continue;
+      }
+
+      // =========================================================================
+      // RUTA B: MODELOS CON VOZ ELEVENLABS + SINCRONIZACIÓN LABIAL / CUERPO
+      // (Wan 2.2 S2V Creativo, ByteDance Omni-Human Ultra-Realista, o SadTalker)
+      // =========================================================================
+      const hasAvatarImage = Boolean(effectiveAvatarUrl);
+      const isAudioDrivenModel =
+        modelId === "wan-s2v" ||
+        modelId === "omni-human" ||
+        modelId === "sync-lipsync" ||
+        body.creationStyleMode === "avatar" ||
+        (hasAvatarImage &&
+          modelId !== "ltx-video" &&
+          body.creationStyleMode !== "cinematic");
+
+      if (hasAvatarImage && isAudioDrivenModel) {
         try {
-          // 1. Extraer el diálogo limpio en español (en multi-escena cada escena habla su propio texto)
+          // 1. Extraer SOLO el guion hablado (NUNCA leer el Prompt Visual de Caja 1 en voz alta)
           const spokenText = extractSpeechDialogue(
             segment.prompt,
             segments.length === 1 ? userScript : ""
@@ -1034,8 +1227,49 @@ export async function POST(req) {
               throw new Error("No se pudo obtener la URL del audio sintetizado.");
             }
 
-            // B. Animar los labios del avatar preservando TODO el encuadre 9:16 (fondo + avatar + producto)
-            // Resuelve dinámicamente la versión oficial vigente y el esquema exacto de parámetros en Replicate
+            // B1. WAN 2.2 S2V — Avatar Creativo HD que obedece el Prompt Visual (Caja 1) + Audio ElevenLabs (Caja 2)
+            if (modelId === "wan-s2v") {
+              const creativePrompt =
+                visualPrompt ||
+                "Vivid realistic commercial UGC presenter speaking warmly to camera, natural hand gestures, subtle expressive head and body movement, soft cinematic studio lighting, shallow depth of field, high detail";
+
+              const wanMeta = await resolveReplicateModelMeta({
+                ownerModel: "wan-video/wan-2.2-s2v",
+                fallbackVersion: null,
+                replicateToken,
+              });
+              const wanProps = wanMeta?.inputProps || {};
+              const wanInput = {
+                prompt: creativePrompt,
+                image: finalSourceImage,
+                audio: audioUrl,
+              };
+              if ("interpolate" in wanProps) wanInput.interpolate = true;
+
+              const repId = await createReplicateOfficialPrediction({
+                ownerModel: "wan-video/wan-2.2-s2v",
+                input: wanInput,
+                replicateToken,
+              });
+              requestIds.push(`rep:wans2v:${repId}`);
+              continue;
+            }
+
+            // B2. BYTEDANCE OMNI-HUMAN — Actuación Humana Ultra-Realista + Audio ElevenLabs
+            if (modelId === "omni-human") {
+              const repId = await createReplicateOfficialPrediction({
+                ownerModel: "bytedance/omni-human",
+                input: {
+                  image: finalSourceImage,
+                  audio: audioUrl,
+                },
+                replicateToken,
+              });
+              requestIds.push(`rep:omnihuman:${repId}`);
+              continue;
+            }
+
+            // B3. SADTALKER — Opción económica rápida
             const sadMeta = await resolveReplicateModelMeta({
               ownerModel: "cjwbw/sadtalker",
               fallbackVersion: "a519cc0cfebaaeade068b23899165a11ec76aaa1d2b313d40d214f204ec957a3",
@@ -1047,28 +1281,12 @@ export async function POST(req) {
               inputProps: sadMeta.inputProps,
             });
 
-            const sadTalkerRes = await fetch("https://api.replicate.com/v1/predictions", {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${replicateToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                version: sadMeta.versionId,
-                input: sadTalkerInput,
-              }),
+            const repId = await createReplicateOfficialPrediction({
+              ownerModel: "cjwbw/sadtalker",
+              fallbackVersion: sadMeta.versionId,
+              input: sadTalkerInput,
+              replicateToken,
             });
-
-            if (!sadTalkerRes.ok) {
-              const errText = await sadTalkerRes.text();
-              throw new Error(`Error en animación labial Replicate (${sadTalkerRes.status}): ${errText}`);
-            }
-
-            const sadData = await sadTalkerRes.json();
-            const repId = sadData.id;
-            if (!repId) {
-              throw new Error("Replicate no devolvió un ID de predicción para el avatar.");
-            }
             requestIds.push(`rep:sadtalker:${repId}`);
             continue;
           }
@@ -1148,7 +1366,11 @@ export async function POST(req) {
           }
         } catch (lipsyncErr) {
           console.error("[LIPSYNC_ERROR]", lipsyncErr?.message || lipsyncErr);
-          if (modelId === "sync-lipsync") {
+          if (
+            modelId === "wan-s2v" ||
+            modelId === "omni-human" ||
+            modelId === "sync-lipsync"
+          ) {
             throw lipsyncErr;
           }
         }
@@ -1161,7 +1383,7 @@ export async function POST(req) {
           ? repModel.split(":")[1]
           : "8c47da666861d081eeb4d1261853087de23923a268a69b63febdf5dc1dee08e4";
 
-        let cleanVisualPrompt = segment.prompt
+        let cleanVisualPrompt = (visualPrompt || segment.prompt)
           .replace(/\[Lip-sync.*?\]/gi, "")
           .replace(/Audio Synthesizer:[^.]*\./gi, "")
           .replace(/"[^"]*"/g, "")
