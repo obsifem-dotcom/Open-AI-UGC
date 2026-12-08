@@ -32,7 +32,7 @@ export const maxDuration = 60;
 
 const REPLICATE_MODEL_MAP = {
   "ltx-video": "lightricks/ltx-video:8c47da666861d081eeb4d1261853087de23923a268a69b63febdf5dc1dee08e4",
-  "sync-lipsync": "cjwbw/sadtalker:3aa3dac9353cc4d6bd62a871be495160c7096b739f829cc6581e62381e136a3f",
+  "sync-lipsync": "cjwbw/sadtalker:a519cc0cfebaaeade068b23899165a11ec76aaa1d2b313d40d214f204ec957a3",
   "cogvideox-5b": "lucataco/cogvideox-5b:04e6378e99b0c202517865768cf3d5f9923838421b1933ec09c3143c72b8c566",
   "hunyuan-video": "lightricks/ltx-video:8c47da666861d081eeb4d1261853087de23923a268a69b63febdf5dc1dee08e4",
   "animatediff-v3": "lightricks/ltx-video:8c47da666861d081eeb4d1261853087de23923a268a69b63febdf5dc1dee08e4",
@@ -566,6 +566,63 @@ async function synthesizeSpeechReplicate({ text, replicateToken, voice = "ef_dor
   throw new Error("Tiempo de espera agotado al sintetizar la voz en Replicate.");
 }
 
+const replicateVersionCache = new Map();
+
+async function resolveReplicateModelMeta({ ownerModel, fallbackVersion, replicateToken }) {
+  const cached = replicateVersionCache.get(ownerModel);
+  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+    return cached;
+  }
+
+  try {
+    const res = await fetch(`https://api.replicate.com/v1/models/${ownerModel}`, {
+      headers: { Authorization: `Bearer ${replicateToken}` },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const latestId = data?.latest_version?.id;
+      const inputProps =
+        data?.latest_version?.openapi_schema?.components?.schemas?.Input?.properties || null;
+      if (latestId) {
+        const entry = { versionId: latestId, inputProps, ts: Date.now() };
+        replicateVersionCache.set(ownerModel, entry);
+        return entry;
+      }
+    }
+  } catch (err) {
+    console.warn(`[REPLICATE_META_FALLBACK:${ownerModel}]`, err?.message || err);
+  }
+
+  return { versionId: fallbackVersion, inputProps: null, ts: Date.now() };
+}
+
+function buildSadTalkerInput({ sourceImage, drivenAudio, inputProps }) {
+  const input = {
+    source_image: sourceImage,
+    driven_audio: drivenAudio,
+  };
+
+  if (inputProps && typeof inputProps === "object") {
+    if ("preprocess" in inputProps) input.preprocess = "full";
+    if ("still" in inputProps) input.still = true;
+    else if ("still_mode" in inputProps) input.still_mode = true;
+    if ("enhancer" in inputProps) input.enhancer = "gfpgan";
+    else if ("use_enhancer" in inputProps) input.use_enhancer = true;
+    if ("use_eyeblink" in inputProps) input.use_eyeblink = true;
+    if ("size_of_image" in inputProps) input.size_of_image = 256;
+    return input;
+  }
+
+  // Fallback seguro compatible con cjwbw/sadtalker:a519cc0c...
+  return {
+    ...input,
+    preprocess: "full",
+    still: true,
+    enhancer: "gfpgan",
+  };
+}
+
 function calculateCreditsForDuration(modelId, duration, resolution) {
   if (
     modelId === "sync-lipsync" ||
@@ -969,7 +1026,18 @@ export async function POST(req) {
             }
 
             // B. Animar los labios del avatar preservando TODO el encuadre 9:16 (fondo + avatar + producto)
-            const sadTalkerVersion = "3aa3dac9353cc4d6bd62a871be495160c7096b739f829cc6581e62381e136a3f";
+            // Resuelve dinámicamente la versión oficial vigente y el esquema exacto de parámetros en Replicate
+            const sadMeta = await resolveReplicateModelMeta({
+              ownerModel: "cjwbw/sadtalker",
+              fallbackVersion: "a519cc0cfebaaeade068b23899165a11ec76aaa1d2b313d40d214f204ec957a3",
+              replicateToken,
+            });
+            const sadTalkerInput = buildSadTalkerInput({
+              sourceImage: finalSourceImage,
+              drivenAudio: audioUrl,
+              inputProps: sadMeta.inputProps,
+            });
+
             const sadTalkerRes = await fetch("https://api.replicate.com/v1/predictions", {
               method: "POST",
               headers: {
@@ -977,16 +1045,8 @@ export async function POST(req) {
                 "Content-Type": "application/json",
               },
               body: JSON.stringify({
-                version: sadTalkerVersion,
-                input: {
-                  source_image: finalSourceImage,
-                  driven_audio: audioUrl,
-                  still_mode: true,
-                  use_enhancer: true,
-                  use_eyeblink: true,
-                  preprocess: "full",
-                  size_of_image: 256,
-                },
+                version: sadMeta.versionId,
+                input: sadTalkerInput,
               }),
             });
 
