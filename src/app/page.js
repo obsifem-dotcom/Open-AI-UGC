@@ -810,7 +810,7 @@ export default function Home() {
       ctx.drawImage(imgEl, 0, 0, width, height);
 
       const isPng = file.type === "image/png";
-      const outMime = isPng && file.size < 1200000 ? "image/png" : "image/jpeg";
+      const outMime = isPng && file.size < 450000 ? "image/png" : "image/jpeg";
       const blob = await new Promise((resolve) =>
         canvas.toBlob(resolve, outMime, outMime === "image/jpeg" ? quality : undefined)
       );
@@ -831,7 +831,11 @@ export default function Home() {
     if (!rawFile) return;
     setIsUploadingCustomEnv(true);
     try {
-      const { file, dataUrl } = await optimizeImageFileForUpload(rawFile);
+      const { file, dataUrl } = await optimizeImageFileForUpload(rawFile, 1080, 0.8);
+      if (file.size > 4_000_000) {
+        toast.error("La imagen supera 4 MB o está en formato no compatible (ej. HEIC). Conviértela a JPG/PNG e intenta de nuevo.");
+        return;
+      }
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/upload", {
@@ -840,8 +844,11 @@ export default function Home() {
       });
       let finalUrl = dataUrl;
       if (response.ok) {
-        const data = await response.json();
-        finalUrl = data.url || dataUrl;
+        const text = await response.text();
+        try {
+          const data = JSON.parse(text);
+          finalUrl = data.url || dataUrl;
+        } catch {}
       }
       if (!finalUrl) throw new Error("No se pudo procesar el fondo virtual");
       setCustomEnvImageUrl(finalUrl);
@@ -862,7 +869,11 @@ export default function Home() {
     if (!rawFile) return;
     setIsUploadingCustomFace(true);
     try {
-      const { file, dataUrl } = await optimizeImageFileForUpload(rawFile);
+      const { file, dataUrl } = await optimizeImageFileForUpload(rawFile, 1080, 0.8);
+      if (file.size > 4_000_000) {
+        toast.error("La foto de rostro supera 4 MB o está en formato no compatible (ej. HEIC). Usa JPG o PNG.");
+        return;
+      }
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/upload", {
@@ -871,8 +882,11 @@ export default function Home() {
       });
       let finalUrl = dataUrl;
       if (response.ok) {
-        const data = await response.json();
-        finalUrl = data.url || dataUrl;
+        const text = await response.text();
+        try {
+          const data = JSON.parse(text);
+          finalUrl = data.url || dataUrl;
+        } catch {}
       }
       if (!finalUrl) throw new Error("No se pudo procesar la foto de rostro");
       setCustomFaceUrl(finalUrl);
@@ -891,6 +905,11 @@ export default function Home() {
   const handleCustomVoiceUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 4_000_000) {
+      toast.error("El audio supera 4 MB. Usa un clip MP3 corto (menos de 4 MB) o usa la voz de ElevenLabs.");
+      if (voiceAudioInputRef.current) voiceAudioInputRef.current.value = "";
+      return;
+    }
     setIsUploadingCustomVoice(true);
     try {
       setCustomVoiceFileName(file.name);
@@ -900,13 +919,21 @@ export default function Home() {
         method: "POST",
         body: formData,
       });
-      if (!response.ok) throw new Error("No se pudo subir la muestra de voz");
-      const data = await response.json();
+      const text = await response.text();
+      if (!response.ok) {
+        throw new Error(
+          response.status === 413
+            ? "El archivo de audio es demasiado pesado (máx. 4 MB)."
+            : "No se pudo subir la muestra de voz"
+        );
+      }
+      const data = JSON.parse(text);
       setCustomVoiceAudioUrl(data.url);
       setVoiceProfileId("custom-voice");
+      toast.success("Audio propio cargado correctamente.");
     } catch (error) {
       console.error("Custom voice upload error:", error);
-      alert("Error al subir el archivo de audio de tu propia voz.");
+      toast.error(error?.message || "Error al subir el archivo de audio de tu propia voz.");
     } finally {
       setIsUploadingCustomVoice(false);
       if (voiceAudioInputRef.current) voiceAudioInputRef.current.value = "";

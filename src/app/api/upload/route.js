@@ -21,7 +21,18 @@ export async function POST(req) {
     const mimeType = file.type || "image/jpeg";
     const fileName = file.name || `upload-${Date.now()}.jpg`;
 
-    // 1. Subida rápida directa a Replicate Files CDN (devuelve URL HTTPS liviana de ~70 caracteres)
+    // Para imágenes ya optimizadas (< 1.2 MB), devolver Data URI directo:
+    // se ve instantáneamente en <img> sin errores 401 y mantiene /api/generate muy por debajo del límite de 4.5 MB de Vercel.
+    if (mimeType.startsWith("image/") && buffer.length <= 1_200_000) {
+      const dataUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
+      return NextResponse.json({
+        url: dataUrl,
+        file_id: `img_${Date.now()}`,
+        provider: "inline-optimized",
+      });
+    }
+
+    // Para audios o archivos más grandes, subir a Replicate Files CDN
     const replicateToken = getReplicateToken();
     if (replicateToken) {
       try {
@@ -52,19 +63,13 @@ export async function POST(req) {
               provider: "replicate-files",
             });
           }
-        } else {
-          const errText = await repRes.text();
-          console.warn(`[REPLICATE_UPLOAD_FALLBACK] ${repRes.status} ${errText}`);
         }
       } catch (uploadErr) {
         console.warn("[REPLICATE_UPLOAD_ERROR]", uploadErr?.message || uploadErr);
       }
     }
 
-    // 2. Fallback: Data URI compacto (ya optimizado desde el navegador)
-    const base64 = buffer.toString("base64");
-    const dataUrl = `data:${mimeType};base64,${base64}`;
-
+    const dataUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
     return NextResponse.json({
       url: dataUrl,
       file_id: `local_${Date.now()}`,

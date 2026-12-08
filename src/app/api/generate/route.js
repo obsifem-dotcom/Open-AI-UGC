@@ -364,6 +364,7 @@ async function compositeAvatarWithBackground({
   avatarUrl,
   backgroundUrl,
   productUrl = null,
+  replicateToken = "",
   width = 720,
   height = 1280,
 }) {
@@ -378,8 +379,15 @@ async function compositeAvatarWithBackground({
         const base64Data = url.split(",")[1];
         return Buffer.from(base64Data, "base64");
       }
-      const res = await fetch(url);
-      if (!res.ok) return null;
+      const headers = {};
+      if (url.startsWith("https://api.replicate.com/") && replicateToken) {
+        headers.Authorization = `Bearer ${replicateToken}`;
+      }
+      const res = await fetch(url, { headers });
+      if (!res.ok) {
+        console.warn(`[COMPOSITE_FETCH_FAILED] ${res.status} for ${url.slice(0, 80)}`);
+        return null;
+      }
       return Buffer.from(await res.arrayBuffer());
     }
 
@@ -961,6 +969,7 @@ export async function POST(req) {
             avatarUrl: effectiveAvatarUrl,
             backgroundUrl,
             productUrl: productUrls[0] || null,
+            replicateToken,
             width: 720,
             height: 1280,
           });
