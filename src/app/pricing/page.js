@@ -47,22 +47,22 @@ const COMMERCIAL_COMPARISON_ROWS = [
   },
   {
     feature: "Motores de Video IA",
-    basic: "Wan 2.2 · SadTalker · LTX",
-    standard: "Todos (incl. Veo 3 Fast & Omni-Human)",
+    basic: "Avatar Pro · Express · B-Roll",
+    standard: "Todos (incl. Cinema 4K & Human HD)",
     pro: "Todos + Prioridad",
     business: "Todos + Cola Prioritaria",
   },
   {
     feature: "Estudio de Imágenes & Integración",
-    basic: "Flux HD (2 CR)",
-    standard: "Flux HD + Flux Kontext (4 CR)",
-    pro: "Flux HD + Kontext Ilimitado por saldo",
-    business: "Flux HD + Kontext Prioritario",
+    basic: "Vision HD (2 CR)",
+    standard: "Vision HD + Scene Fusion (4 CR)",
+    pro: "Vision HD + Scene Fusion Ilimitado por saldo",
+    business: "Vision HD + Scene Fusion Prioritario",
   },
   {
     feature: "Estudio de Voz & Música IA",
-    basic: "ElevenLabs HD + MusicGen",
-    standard: "ElevenLabs HD + MusicGen + Subtítulos",
+    basic: "Voz HD + Música IA",
+    standard: "Voz HD + Música IA + Subtítulos",
     pro: "Completo + Licencia clientes",
     business: "Completo + Licencia Empresarial",
   },
@@ -232,7 +232,7 @@ export default function Pricing() {
             </strong>
             ,{" "}
             <strong className="text-foreground">
-              10 Entornos Virtuales estilo HeyGen
+              10 Estudios Virtuales UGCore HD
             </strong>{" "}
             y el{" "}
             <strong className="text-foreground">
@@ -498,7 +498,7 @@ export default function Pricing() {
               </h3>
               <p className="text-xs text-secondary-text">
                 Transparencia comercial completa sobre créditos, módulos v3.5,
-                Gemelo Digital, Entornos Virtuales HeyGen y YouTube Formato
+                Estudio de Imágenes, Videos hasta 30 min, Voces HD y Música IA
                 Largo.
               </p>
             </div>

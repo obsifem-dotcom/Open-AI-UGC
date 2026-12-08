@@ -37,7 +37,7 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaCoins } from "react-icons/fa";
 import SeamlessVideoPlayer from "@/components/SeamlessVideoPlayer";
-import DonatelloStudio from "@/components/DonatelloStudio";
+import UGCoreStudioWorkspace from "@/components/UGCoreStudioWorkspace";
 import { getPackageById } from "@/lib/plans";
 import { parseJsonArray, formatCreationResponse } from "@/lib/creations";
 import {
@@ -2054,7 +2054,7 @@ export default function Home() {
   if (!useClassicStudio) {
     return (
       <div className="h-full w-full overflow-y-auto">
-        <DonatelloStudio onSwitchToClassic={() => setUseClassicStudio(true)} />
+        <UGCoreStudioWorkspace onSwitchToClassic={() => setUseClassicStudio(true)} />
       </div>
     );
   }

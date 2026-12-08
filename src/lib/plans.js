@@ -6,16 +6,16 @@ export const PRICING_CONFIG = {
 };
 
 export const TOOL_CREDIT_COSTS = {
-  image: 2,          // Flux Schnell HD
-  imageKontext: 4,   // Flux Kontext Pro (Integración realista personaje + fondo)
-  voice: 3,          // Locución ElevenLabs HD
-  music: 4,          // Música Ambiental IA (MusicGen)
-  "wan-s2v": 15,     // Avatar Creativo HD + Voz ElevenLabs (Wan 2.2 S2V)
-  "omni-human": 25,  // Actuación Humana Ultra-Realista (Omni-Human)
-  "veo-3-fast": 60,  // Cine Realista con Contexto y Audio (Google Veo 3 Fast)
-  "sync-lipsync": 8, // Avatar Económico Rápido (SadTalker)
-  "ltx-video": 8,    // B-Roll Cinemático sin Voz (LTX-Video)
-  fullVideoPerMin: 15, // Full Video Creator hasta 30 minutos (15 CR/min)
+  image: 2,
+  imageKontext: 4,
+  voice: 3,
+  music: 4,
+  "wan-s2v": 15,
+  "omni-human": 25,
+  "veo-3-fast": 60,
+  "sync-lipsync": 8,
+  "ltx-video": 8,
+  fullVideoPerMin: 15,
 };
 
 export const CREDIT_PACKAGES = [
@@ -40,16 +40,16 @@ export const CREDIT_PACKAGES = [
       "Recarga accesible sin suscripción mensual. Perfecta para crear tus primeros Reels, anuncios con voz HD e imágenes fotorrealistas.",
     features: [
       "250 Créditos de pago único (no vencen)",
-      "Estudio de Imágenes HD (Flux • 2 CR/imagen)",
-      "Estudio de Voz realista en español (ElevenLabs • 3 CR)",
-      "Avatar Creativo Wan 2.2 + Música IA ambiental",
-      "Full Video Creator: videos narrados hasta 15 minutos",
+      "Estudio de Imágenes UGCore Vision HD (2 CR/imagen)",
+      "Estudio de Voz realista en español (3 CR)",
+      "Motor UGCore Avatar Pro + Música IA ambiental",
+      "Creador Completo: videos narrados hasta 15 minutos",
       "Licencia comercial incluida sin marca de agua",
     ],
     entitlements: [
       "250 Créditos sin vencimiento",
-      "Imágenes IA + Voz ElevenLabs + Música IA",
-      "Videos cortos creativos y Full Video Creator",
+      "Imágenes IA + Voz HD + Música IA",
+      "Videos cortos creativos y Creador Completo",
       "Uso comercial libre de regalías",
     ],
   },
@@ -71,18 +71,18 @@ export const CREDIT_PACKAGES = [
     popular: true,
     badge: "⭐ Más Elegido",
     description:
-      "El paquete favorito para crear videos completos de hasta 30 minutos, anuncios con Google Veo 3 Fast y contenido diario.",
+      "El paquete favorito para crear videos completos de hasta 30 minutos, anuncios cinematográficos 4K y contenido diario.",
     features: [
       "800 Créditos de pago único (ahorra 35% por crédito)",
-      "Full Video Creator desbloqueado hasta 30 minutos",
+      "Creador Completo desbloqueado hasta 30 minutos",
       "Director Creativo IA (guion + escenas automáticas)",
-      "Acceso a Google Veo 3 Fast, Wan 2.2 S2V y Omni-Human",
-      "Integración realista de tu foto + fondo (Flux Kontext)",
-      "Voz ElevenLabs HD + Música ambiental + Subtítulos",
+      "Acceso a UGCore Cinema 4K, Avatar Pro y Human HD",
+      "Integración realista de tu foto + escenario (Scene Fusion)",
+      "Estudio de Voz HD + Música ambiental + Subtítulos",
     ],
     entitlements: [
       "800 Créditos sin vencimiento",
-      "Full Video Creator hasta 30 minutos",
+      "Creador Completo hasta 30 minutos",
       "Todos los motores de Video, Imagen, Voz y Música",
       "Exportación HD con licencia comercial",
     ],
@@ -109,9 +109,9 @@ export const CREDIT_PACKAGES = [
     features: [
       "2,500 Créditos de pago único (solo $0.019 por crédito)",
       "Videos largos de hasta 30 minutos con múltiples capítulos",
-      "Todos los motores cinematográficos (Veo 3 Fast, Wan 2.2, Omni-Human)",
-      "Imágenes Flux Kontext para integrar productos y avatares",
-      "Estudio de Voz ElevenLabs HD + Música original ilimitada por saldo",
+      "Todos los motores cinematográficos UGCore desbloqueados",
+      "UGCore Scene Fusion para integrar productos y avatares",
+      "Estudio de Voz HD + Música original ilimitada por saldo",
       "Soporte prioritario y licencia comercial para clientes",
     ],
     entitlements: [
@@ -142,9 +142,9 @@ export const CREDIT_PACKAGES = [
       "Bolsa masiva de créditos al menor costo unitario para equipos de marketing, academias y marcas de alto volumen.",
     features: [
       "6,000 Créditos de pago único ($0.016 por crédito)",
-      "Full Video Creator hasta 30 minutos por proyecto",
+      "Creador Completo hasta 30 minutos por proyecto",
       "Acceso completo a Imagen, Video, Voz, Música y Director IA",
-      "Procesamiento prioritario en todos los motores",
+      "Procesamiento prioritario en todos los motores UGCore",
       "Licencia comercial empresarial transferible",
       "Acompañamiento dedicado para tu equipo",
     ],
@@ -168,7 +168,7 @@ export const FREE_DEMO_PACKAGE = {
   billingNote: "Sin tarjeta • 50 créditos de regalo al registrarte",
   costPerCreditLabel: "$0",
   credits: 50,
-  videoEstimate: "Prueba real: Imágenes HD + Voz ElevenLabs + 1 Video creativo",
+  videoEstimate: "Prueba real: Imágenes HD + Voz HD + 1 Video creativo",
   videoCapacityLabel: "50 Créditos gratis de bienvenida (sin tarjeta)",
   targetAudience: "Quienes quieren probar la calidad del estudio antes de recargar",
   popular: false,
@@ -178,8 +178,8 @@ export const FREE_DEMO_PACKAGE = {
   features: [
     "50 créditos gratis de bienvenida (sin tarjeta de crédito)",
     "Crea imágenes fotorrealistas HD (2 CR c/u)",
-    "Genera locuciones en español con ElevenLabs (3 CR)",
-    "Crea tu primer video creativo real con Wan 2.2 (15 CR)",
+    "Genera locuciones en español con UGCore Voice HD (3 CR)",
+    "Crea tu primer video creativo real con UGCore Avatar Pro (15 CR)",
     "Recarga créditos desde $9 USD solo cuando los necesites",
   ],
   entitlements: [
@@ -199,6 +199,6 @@ export function getPackageById(planId) {
   const normalizedId = aliasMap[planId] || planId;
   return (
     CREDIT_PACKAGES.find((p) => p.id === normalizedId || p.id === planId) ||
-    CREDIT_PACKAGES[1] // default Creador ($19)
+    CREDIT_PACKAGES[1]
   );
 }

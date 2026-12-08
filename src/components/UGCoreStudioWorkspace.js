@@ -28,35 +28,35 @@ import { TOOL_CREDIT_COSTS } from "@/lib/plans";
 const VIDEO_MODELS = [
   {
     id: "wan-s2v",
-    name: "Wan 2.2 Creativo + Voz ElevenLabs",
+    name: "UGCore Avatar Pro (Creativo + Voz HD)",
     badge: "Recomendado",
     credits: TOOL_CREDIT_COSTS["wan-s2v"],
-    desc: "Obedece tu Prompt Visual (Caja 1) con movimiento natural de cuerpo, manos y cámara + tu voz real de ElevenLabs (Caja 2).",
+    desc: "Obedece tu Prompt Visual (Caja 1) con movimiento natural de cuerpo, manos y cámara + voz natural en español (Caja 2).",
   },
   {
     id: "veo-3-fast",
-    name: "Google Veo 3 Fast (Cine + Contexto Vivo)",
+    name: "UGCore Cinema 4K (Escenas Vivas + Audio)",
     badge: "Hiperrealista",
     credits: TOOL_CREDIT_COSTS["veo-3-fast"],
     desc: "Videos vívidos cinematográficos con entornos, luz real y audio/diálogo nativo en español.",
   },
   {
     id: "omni-human",
-    name: "Omni-Human (Actuación Corporal HD)",
+    name: "UGCore Human HD (Actuación Corporal)",
     badge: "Ultra-Realista",
     credits: TOOL_CREDIT_COSTS["omni-human"],
-    desc: "Actuación humana y gestos corporales hiperrealistas a partir de tu foto + tu voz de ElevenLabs.",
+    desc: "Actuación humana y gestos corporales hiperrealistas a partir de tu foto + tu voz de estudio.",
   },
   {
     id: "sync-lipsync",
-    name: "SadTalker (Avatar Rápido)",
+    name: "UGCore Express (Avatar Rápido)",
     badge: "Económico",
     credits: TOOL_CREDIT_COSTS["sync-lipsync"],
-    desc: "Anima el rostro y los labios sobre tu foto fija + fondo con tu voz de ElevenLabs.",
+    desc: "Anima el rostro y los labios sobre tu foto fija + fondo con voz sincronizada en español.",
   },
   {
     id: "ltx-video",
-    name: "LTX-Video (B-Roll sin Voz)",
+    name: "UGCore B-Roll (Solo Visual Cinemático)",
     badge: "Solo Visual",
     credits: TOOL_CREDIT_COSTS["ltx-video"],
     desc: "Tomas cinemáticas de producto, naturaleza o ambiente sin voz hablada (usa solo Caja 1).",
@@ -159,7 +159,7 @@ async function compressImageInBrowser(file, maxDim = 1080, quality = 0.82) {
   }
 }
 
-export default function DonatelloStudio({ onSwitchToClassic }) {
+export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
   const { data: session, update: updateSession } = useSession();
 
   const isAdmin = Boolean(
@@ -450,7 +450,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
         urls: data.urls || [],
         title: (spokenScript || visualPrompt).slice(0, 60),
       });
-      toast.success("🚀 Video enviado a GPU de Replicate. Aparecerá aquí en unos momentos.");
+      toast.success("🚀 Video enviado al motor UGCore GPU. Aparecerá aquí en unos momentos.");
     } catch (err) {
       toast.error(err?.message || "Error al generar el video.");
     } finally {
@@ -465,7 +465,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
       toast.error("Escribe primero un texto en la Caja 2 (Guion Hablado).");
       return;
     }
-    const loadingToast = toast.loading("Generando vista previa con ElevenLabs...");
+    const loadingToast = toast.loading("Generando vista previa de voz HD...");
     try {
       const res = await fetch("/api/elevenlabs/tts", {
         method: "POST",
@@ -483,7 +483,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
       }
       const audio = new Audio(data.audioUrl);
       await audio.play();
-      toast.success("🔊 Reproduciendo tu voz de ElevenLabs.");
+      toast.success("🔊 Reproduciendo vista previa de voz HD.");
     } catch (err) {
       toast.dismiss(loadingToast);
       toast.error(err?.message || "Error probando voz.");
@@ -610,7 +610,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
         if (fullScenes[i].status === "ready" && fullScenes[i].imageUrl && fullScenes[i].audioUrl) {
           continue;
         }
-        setProducingProgress(`Produciendo escena ${i + 1} de ${fullScenes.length} (Imagen HD + Voz ElevenLabs)...`);
+        setProducingProgress(`Produciendo escena ${i + 1} de ${fullScenes.length} (Imagen HD + Voz HD)...`);
         const ok = await produceSceneAssets(i);
         if (!ok) break;
       }
@@ -738,7 +738,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
       }
       const voiceName =
         elVoices.find((v) => v.voice_id === selectedVoiceId)?.name ||
-        "Voz ElevenLabs HD";
+        "Voz UGCore HD";
       setGeneratedVoices((prev) => [
         {
           id: `v-${Date.now()}`,
@@ -798,27 +798,27 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
   const navItems = [
     {
       id: "full-video",
-      label: "Full Video Creator",
-      sub: "Hasta 30 min",
+      label: "Creador Completo",
+      sub: "Videos hasta 30 min",
       icon: FiFilm,
       badge: "PRO",
     },
     {
       id: "video",
       label: "Estudio de Video",
-      sub: "Wan 2.2 · Veo 3",
+      sub: "Avatar · Cine 4K",
       icon: FiVideo,
     },
     {
       id: "image",
       label: "Imágenes IA",
-      sub: "Flux · Kontext",
+      sub: "Escenas · Fusión HD",
       icon: FiImage,
     },
     {
       id: "voice",
       label: "Estudio de Voz",
-      sub: "ElevenLabs HD",
+      sub: "Voces Naturales HD",
       icon: FiMic,
     },
     {
@@ -836,7 +836,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
 
   return (
     <div className="min-h-[calc(100vh-64px)] w-full bg-bg-page text-foreground flex flex-col lg:flex-row">
-      {/* LEFT SIDEBAR — Clean Donatello-style Studio Navigation */}
+      {/* LEFT SIDEBAR — UGCore Studio Unified Navigation */}
       <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-glass-border bg-bg-card/70 backdrop-blur-xl p-4 flex flex-col justify-between gap-4">
         <div className="space-y-4">
           <div className="px-2">
@@ -931,10 +931,10 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
               <div className="text-[10px] text-emerald-300 font-semibold flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
                 <span>
-                  ElevenLabs HD{" "}
-                  {elSubscription
+                  Voz UGCore HD{" "}
+                  {isAdmin && elSubscription
                     ? `(${elSubscription.charactersRemaining.toLocaleString()} chars)`
-                    : "Activo"}
+                    : "Activa"}
                 </span>
               </div>
             )}
@@ -976,7 +976,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
                   Crea un video completo desde una idea
                 </h2>
                 <p className="text-xs sm:text-sm text-muted mt-1 max-w-2xl">
-                  El Director IA divide tu idea en capítulos y escenas visuales, genera imágenes HD coherentes, narra con tu voz de ElevenLabs y mezcla música de fondo.
+                  El Director IA divide tu idea en capítulos y escenas visuales, genera imágenes HD coherentes, narra con voces naturales de estudio y mezcla música de fondo.
                 </p>
               </div>
             </div>
@@ -1055,7 +1055,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
 
                 <div>
                   <label className="text-[11px] font-bold uppercase text-muted block mb-1">
-                    Voz Narradora (ElevenLabs HD)
+                    Voz Narradora (UGCore Voice HD)
                   </label>
                   <select
                     value={selectedVoiceId}
@@ -1249,7 +1249,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
 
                         <div>
                           <label className="text-[10px] font-bold uppercase text-emerald-300 block mb-1">
-                            🎙️ Guion Hablado (Voz ElevenLabs)
+                            🎙️ Guion Hablado (Voz HD)
                           </label>
                           <textarea
                             value={sc.spokenScript}
@@ -1305,7 +1305,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
           <div className="space-y-6">
             <div>
               <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest text-violet-400">
-                <FiVideo /> Estudio de Video IA · Replicate + ElevenLabs HD
+                <FiVideo /> Estudio de Video IA · Motor Creativo UGCore HD
               </span>
               <h2 className="text-2xl sm:text-3xl font-black tracking-tight mt-1">
                 Crea videos vívidos, creativos y con voz real
@@ -1382,7 +1382,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 text-[10px] font-bold cursor-pointer"
                       >
                         <FiVolume2 size={12} />
-                        <span>Probar Voz ElevenLabs</span>
+                        <span>Probar Voz HD</span>
                       </button>
                     </div>
                     <textarea
@@ -1436,7 +1436,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
                             disabled={isIntegratingKontext}
                             onClick={handleIntegrateWithKontext}
                             className="flex-1 px-2.5 py-2 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-[10px] font-bold text-violet-200 cursor-pointer disabled:opacity-50"
-                            title="Usa Flux Kontext IA para integrar tu rostro dentro de la escena descrita en la Caja 1 con luz real"
+                            title="Usa UGCore Scene Fusion para integrar tu rostro dentro de la escena descrita en la Caja 1 con luz real"
                           >
                             {isIntegratingKontext
                               ? "⏳ Integrando en escena..."
@@ -1513,7 +1513,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                     <div>
                       <label className="text-[10px] font-bold uppercase text-muted block mb-1">
-                        Voz ElevenLabs HD
+                        Voz UGCore HD
                       </label>
                       <select
                         value={selectedVoiceId}
@@ -1637,16 +1637,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
                           Generando tu video en GPU NVIDIA...
                         </p>
                         <p className="text-xs text-muted">
-                          Esto suele tardar entre 45 segundos y 2 minutos. Puedes ver el progreso en vivo en{" "}
-                          <a
-                            href="https://replicate.com/predictions"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-violet-400 underline"
-                          >
-                            replicate.com/predictions
-                          </a>
-                          .
+                          Esto suele tardar entre 45 segundos y 2 minutos mientras nuestro motor de video procesa tu escena y sincroniza el audio.
                         </p>
                       </div>
                     ) : (
@@ -1674,7 +1665,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
           <div className="space-y-6">
             <div>
               <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest text-violet-400">
-                <FiImage /> Estudio de Imágenes IA · Flux HD & Flux Kontext
+                <FiImage /> Estudio de Imágenes IA · UGCore Vision HD & Scene Fusion
               </span>
               <h2 className="text-2xl sm:text-3xl font-black tracking-tight mt-1">
                 Crea escenarios fotorrealistas o integra tu foto en cualquier lugar
@@ -1692,7 +1683,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
                       : "bg-bg-page text-muted border-glass-border"
                   }`}
                 >
-                  ✨ Crear desde Texto (Flux HD · 2 CR)
+                  ✨ Crear desde Texto (Vision HD · 2 CR)
                 </button>
                 <button
                   type="button"
@@ -1703,7 +1694,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
                       : "bg-bg-page text-muted border-glass-border"
                   }`}
                 >
-                  👤 Integrar mi Foto en un Escenario (Flux Kontext · 4 CR)
+                  👤 Integrar mi Foto en un Escenario (Scene Fusion · 4 CR)
                 </button>
               </div>
 
@@ -1848,7 +1839,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
           <div className="space-y-6">
             <div>
               <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest text-emerald-400">
-                <FiMic /> Estudio de Voz HD · ElevenLabs Multilingual v2
+                <FiMic /> Estudio de Voz HD · UGCore Voice Studio
               </span>
               <h2 className="text-2xl sm:text-3xl font-black tracking-tight mt-1">
                 Genera locuciones realistas en español y descarga en MP3
@@ -1859,7 +1850,7 @@ export default function DonatelloStudio({ onSwitchToClassic }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-bold uppercase text-muted block mb-1">
-                    Voz de ElevenLabs ({elVoices.length} disponibles)
+                    Catálogo de Voces HD ({elVoices.length} disponibles)
                   </label>
                   <select
                     value={selectedVoiceId}

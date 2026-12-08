@@ -759,7 +759,7 @@ export default function Navbar() {
                     openApiKeyModal();
                   }}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-xs font-bold transition-all cursor-pointer"
-                  title="Configurar tu MuAPI Key del motor de video"
+                  title="Configurar tu Clave API del motor de video"
                 >
                   <FiKey className="text-amber-400 text-xs" />
                   <span>{isApiKeyActive ? "API Key Activa" : "Configurar API Key"}</span>
@@ -1017,13 +1017,13 @@ export default function Navbar() {
             </div>
 
             <p className="text-xs text-secondary-text leading-relaxed">
-              Puedes usar tu propia <strong>MuAPI Key</strong> o los créditos asignados a tu cuenta.
+              Puedes usar tu propia <strong>Clave API UGCore</strong> o los créditos asignados a tu cuenta.
             </p>
 
             <form onSubmit={handleSaveApiKey} className="space-y-4">
               <div className="space-y-1.5">
                 <label className="block text-[11px] uppercase font-bold text-secondary-text tracking-wider">
-                  MuAPI Secret Key
+                  Clave API Secreta UGCore
                 </label>
                 <input
                   type="password"
