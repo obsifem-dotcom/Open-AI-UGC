@@ -74,6 +74,8 @@ function buildFallbackStoryboard({ topic, durationSeconds, styleKey, tone }) {
     },
   ];
 
+  const isLongFormat = durationSeconds >= 300; // 5 to 30 min
+
   const scenes = Array.from({ length: sceneCount }, (_, idx) => {
     const template =
       idx === 0
@@ -81,6 +83,10 @@ function buildFallbackStoryboard({ topic, durationSeconds, styleKey, tone }) {
         : idx === sceneCount - 1
         ? arcTemplates[arcTemplates.length - 1]
         : arcTemplates[1 + ((idx - 1) % (arcTemplates.length - 2))];
+
+    const extendedParagraph = isLongFormat
+      ? ` En este capítulo ${idx + 1}, profundizamos con calma en cómo integrar ${cleanTopic} en tu vida diaria. Tómate un momento para observar lo que sientes, soltar las tensiones acumuladas y permitir que cada paso de este proceso actúe de manera natural y sostenida. La constancia y la presencia consciente convierten pequeños momentos en cambios profundos y duraderos.`
+      : "";
 
     return {
       id: `scene-${idx + 1}`,
@@ -92,7 +98,7 @@ function buildFallbackStoryboard({ topic, durationSeconds, styleKey, tone }) {
       durationSeconds: secondsPerScene,
       cameraMotion: cameraMoves[idx % cameraMoves.length],
       visualPrompt: `${template.visual}. Tone: ${tone || "cálido y profesional"}.`,
-      spokenScript: template.script,
+      spokenScript: `${template.script}${extendedParagraph}`,
     };
   });
 

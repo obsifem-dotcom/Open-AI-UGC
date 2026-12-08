@@ -214,6 +214,8 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
   const [fullMusicUrl, setFullMusicUrl] = useState("");
   const [isPlayingFullPreview, setIsPlayingFullPreview] = useState(false);
   const [playingSceneIdx, setPlayingSceneIdx] = useState(0);
+  const [isExportingFull, setIsExportingFull] = useState(false);
+  const [exportProgress, setExportProgress] = useState("");
   const fullNarrationRef = useRef(null);
   const fullMusicRef = useRef(null);
 
@@ -666,6 +668,233 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
     if (fullMusicRef.current) {
       fullMusicRef.current.pause();
       fullMusicRef.current = null;
+    }
+  };
+
+  // Export Full Multi-Scene Video with synchronized Voice + Background Music + Ken Burns + Subtitles
+  const handleExportFullVideo = async () => {
+    const readyScenes = fullScenes.filter((s) => s.imageUrl && s.audioUrl);
+    if (!readyScenes.length) {
+      toast.error("Produce primero al menos 1 escena antes de descargar el video completo.");
+      return;
+    }
+    stopFullPreview();
+    setIsExportingFull(true);
+    setExportProgress("Preparando lienzo y mezclador de audio...");
+
+    let audioCtx = null;
+    let musicSource = null;
+
+    try {
+      const width = fullAspect === "16:9" ? 1280 : 720;
+      const height = fullAspect === "16:9" ? 720 : 1280;
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+
+      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContextCtor();
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume();
+      }
+      const audioDest = audioCtx.createMediaStreamDestination();
+
+      const loadProxiedUrl = (url) =>
+        url && url.startsWith("https://")
+          ? `/api/studio/media-proxy?url=${encodeURIComponent(url)}`
+          : url;
+
+      // Optional looping background music at subtle 16% volume
+      if (fullMusicUrl) {
+        try {
+          const musicResp = await fetch(loadProxiedUrl(fullMusicUrl));
+          if (musicResp.ok) {
+            const musicArr = await musicResp.arrayBuffer();
+            const musicBuf = await audioCtx.decodeAudioData(musicArr);
+            musicSource = audioCtx.createBufferSource();
+            musicSource.buffer = musicBuf;
+            musicSource.loop = true;
+            const bgGain = audioCtx.createGain();
+            bgGain.gain.value = 0.16;
+            musicSource.connect(bgGain);
+            bgGain.connect(audioDest);
+          }
+        } catch (musicErr) {
+          console.warn("[EXPORT_BGM_SKIP]", musicErr);
+        }
+      }
+
+      const canvasStream = canvas.captureStream(30);
+      const combinedStream = new MediaStream([
+        ...canvasStream.getVideoTracks(),
+        ...audioDest.stream.getAudioTracks(),
+      ]);
+
+      const mimeCandidates = [
+        "video/mp4;codecs=avc1,mp4a.40.2",
+        "video/mp4",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+      ];
+      const chosenMime =
+        mimeCandidates.find(
+          (m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)
+        ) || "video/webm";
+
+      const recorder = new MediaRecorder(combinedStream, {
+        mimeType: chosenMime,
+        videoBitsPerSecond: 3_500_000,
+      });
+      const chunks = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const stopPromise = new Promise((resolve) => {
+        recorder.onstop = resolve;
+      });
+
+      const wrapText = (text, maxWidth) => {
+        const words = String(text || "").split(/\s+/);
+        const lines = [];
+        let line = "";
+        for (const w of words) {
+          const test = line ? `${line} ${w}` : w;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = w;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        return lines.slice(0, 4);
+      };
+
+      recorder.start(250);
+      if (musicSource) musicSource.start(0);
+
+      for (let i = 0; i < readyScenes.length; i++) {
+        const sc = readyScenes[i];
+        setExportProgress(`Grabando escena ${i + 1} de ${readyScenes.length} con voz HD...`);
+
+        // Load scene image safely via proxy
+        const imgEl = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.crossOrigin = "anonymous";
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = loadProxiedUrl(sc.imageUrl);
+        });
+
+        // Decode narration audio
+        const audioResp = await fetch(loadProxiedUrl(sc.audioUrl));
+        const audioArr = await audioResp.arrayBuffer();
+        const audioBuf = await audioCtx.decodeAudioData(audioArr);
+
+        const sceneDurationMs = Math.max(2500, Math.ceil(audioBuf.duration * 1000) + 350);
+        const voiceSrc = audioCtx.createBufferSource();
+        voiceSrc.buffer = audioBuf;
+        const voiceGain = audioCtx.createGain();
+        voiceGain.gain.value = 1.0;
+        voiceSrc.connect(voiceGain);
+        voiceGain.connect(audioDest);
+
+        const startTime = performance.now();
+        voiceSrc.start(0);
+
+        await new Promise((resolve) => {
+          const renderFrame = () => {
+            const elapsed = performance.now() - startTime;
+            const progress = Math.min(1, elapsed / sceneDurationMs);
+
+            // Smooth Ken Burns zoom
+            const zoom =
+              sc.cameraMotion === "slow-zoom-out"
+                ? 1.12 - 0.12 * progress
+                : 1.0 + 0.12 * progress;
+            const imgRatio = imgEl.width / imgEl.height;
+            const canvasRatio = width / height;
+            let drawW = width;
+            let drawH = height;
+            if (imgRatio > canvasRatio) {
+              drawH = height * zoom;
+              drawW = drawH * imgRatio;
+            } else {
+              drawW = width * zoom;
+              drawH = drawW / imgRatio;
+            }
+            const offsetX = (width - drawW) / 2;
+            const offsetY = (height - drawH) / 2;
+
+            ctx.fillStyle = "#090910";
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(imgEl, offsetX, offsetY, drawW, drawH);
+
+            // Bottom cinematic gradient + crisp subtitles
+            const grad = ctx.createLinearGradient(0, height * 0.65, 0, height);
+            grad.addColorStop(0, "rgba(0,0,0,0)");
+            grad.addColorStop(1, "rgba(0,0,0,0.88)");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, height * 0.65, width, height * 0.35);
+
+            ctx.font = `bold ${fullAspect === "16:9" ? 28 : 26}px sans-serif`;
+            ctx.textAlign = "center";
+            const lines = wrapText(sc.spokenScript, width - 80);
+            const lineHeight = 36;
+            const startY = height - 56 - (lines.length - 1) * lineHeight;
+            lines.forEach((ln, lIdx) => {
+              ctx.fillStyle = "rgba(0,0,0,0.75)";
+              ctx.fillText(ln, width / 2 + 2, startY + lIdx * lineHeight + 2);
+              ctx.fillStyle = "#ffffff";
+              ctx.fillText(ln, width / 2, startY + lIdx * lineHeight);
+            });
+
+            if (elapsed < sceneDurationMs) {
+              requestAnimationFrame(renderFrame);
+            } else {
+              resolve();
+            }
+          };
+          requestAnimationFrame(renderFrame);
+        });
+      }
+
+      if (musicSource) {
+        try {
+          musicSource.stop();
+        } catch {}
+      }
+      recorder.stop();
+      await stopPromise;
+
+      const blob = new Blob(chunks, { type: chosenMime });
+      const ext = chosenMime.includes("mp4") ? "mp4" : "webm";
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = `${(fullTitle || "ugcore-video")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .slice(0, 40)}-completo.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(dlUrl);
+      toast.success(`🎉 ¡Video completo descargado (.${ext}) con audio y subtítulos!`);
+    } catch (err) {
+      console.error("[EXPORT_FULL_VIDEO_ERROR]", err);
+      toast.error(err?.message || "No se pudo exportar el video completo.");
+    } finally {
+      if (audioCtx) {
+        try {
+          await audioCtx.close();
+        } catch {}
+      }
+      setIsExportingFull(false);
+      setExportProgress("");
     }
   };
 
@@ -1144,20 +1373,41 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                     </button>
 
                     {readyFullScenes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isPlayingFullPreview ? stopFullPreview() : playFullSceneAt(0)
-                        }
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-extrabold cursor-pointer"
-                      >
-                        {isPlayingFullPreview ? <FiPause /> : <FiPlay />}
-                        <span>
-                          {isPlayingFullPreview
-                            ? "Detener Reproducción"
-                            : "▶️ Reproducir Video Completo"}
-                        </span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isPlayingFullPreview ? stopFullPreview() : playFullSceneAt(0)
+                          }
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          {isPlayingFullPreview ? <FiPause /> : <FiPlay />}
+                          <span>
+                            {isPlayingFullPreview
+                              ? "Detener Reproducción"
+                              : "▶️ Reproducir Video Completo"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isExportingFull}
+                          onClick={handleExportFullVideo}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                        >
+                          {isExportingFull ? (
+                            <>
+                              <FiLoader className="animate-spin" />
+                              <span>{exportProgress || "Exportando video..."}</span>
+                            </>
+                          ) : (
+                            <>
+                              <FiDownload />
+                              <span>⬇️ Descargar Video Completo</span>
+                            </>
+                          )}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
