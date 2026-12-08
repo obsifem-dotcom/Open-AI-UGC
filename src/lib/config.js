@@ -1,5 +1,5 @@
 const config = {
-  appName: "UGCora Studio",
+  appName: "UGCore Studio",
   auth: {
     secret: process.env.NEXTAUTH_SECRET,
     url: process.env.NEXTAUTH_URL || "http://localhost:3000",
@@ -10,11 +10,11 @@ const config = {
     secretKey: process.env.STRIPE_SECRET_KEY,
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
     plans: {
-      basic:        { id: "basic",        name: "Basic",        credits: 2000,  price: 2900  },
-      standard:     { id: "standard",     name: "Standard",     credits: 6000,  price: 7900  },
-      pro:          { id: "professional", name: "Professional", credits: 20000, price: 19900 },
-      professional: { id: "professional", name: "Professional", credits: 20000, price: 19900 },
-      business:     { id: "business",     name: "Business",     credits: 60000, price: 49900 },
+      basic:        { id: "basic",        name: "Starter",          credits: 250,  price: 900  },
+      standard:     { id: "standard",     name: "Creador",          credits: 800,  price: 1900 },
+      pro:          { id: "professional", name: "Pro & Agencia",    credits: 2500, price: 4900 },
+      professional: { id: "professional", name: "Pro & Agencia",    credits: 2500, price: 4900 },
+      business:     { id: "business",     name: "Estudio Empresas", credits: 6000, price: 9900 },
     },
   },
   ai: {

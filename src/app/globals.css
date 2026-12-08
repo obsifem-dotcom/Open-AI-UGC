@@ -4,37 +4,41 @@
   --font-sans: var(--font-inter), sans-serif;
   --font-outfit: var(--font-inter), sans-serif;
   
-  --color-bg-page: var(--bg-page, #f9fafb);
-  --color-bg-card: var(--bg-card, #ffffff);
-  --color-bg-card-hover: var(--bg-card-hover, #f3f4f6);
-  --color-bg-elevated: var(--bg-elevated, #ffffff);
-  --color-divider: var(--divider, #e5e7eb);
+  --color-bg-page: var(--bg-page, #090910);
+  --color-bg-card: var(--bg-card, #12131f);
+  --color-bg-card-hover: var(--bg-card-hover, #1a1c2e);
+  --color-bg-elevated: var(--bg-elevated, #161828);
+  --color-divider: var(--divider, rgba(148, 163, 184, 0.16));
   --color-primary: var(--primary, #8b5cf6);
   --color-primary-hover: var(--primary-hover, #7c3aed);
-  --color-primary-text: var(--primary-text, #111827);
-  --color-secondary-text: var(--secondary-text, #4b5563);
+  --color-primary-text: var(--primary-text, #f8fafc);
+  --color-secondary-text: var(--secondary-text, #94a3b8);
+  --color-foreground: var(--primary-text, #f8fafc);
+  --color-muted: var(--secondary-text, #94a3b8);
   --color-primary-btn-text: var(--primary-btn-text, #ffffff);
 
-  --color-glass-bg: var(--glass-bg, rgba(255, 255, 255, 0.7));
-  --color-glass-border: var(--glass-border, rgba(0, 0, 0, 0.08));
-  --color-glass-hover: var(--glass-hover, rgba(0, 0, 0, 0.03));
+  --color-glass-bg: var(--glass-bg, rgba(15, 16, 28, 0.82));
+  --color-glass-border: var(--glass-border, rgba(148, 163, 184, 0.16));
+  --color-glass-hover: var(--glass-hover, rgba(139, 92, 246, 0.12));
 }
 
-:root {
-  --bg-page: #f9fafb;
-  --bg-card: #ffffff;
-  --bg-card-hover: #f3f4f6;
-  --bg-elevated: #ffffff;
-  --divider: #e5e7eb;
+:root,
+[data-theme="slate-indigo"] {
+  color-scheme: dark;
+  --bg-page: #090910;
+  --bg-card: #12131f;
+  --bg-card-hover: #1a1c2e;
+  --bg-elevated: #161828;
+  --divider: rgba(148, 163, 184, 0.16);
   --primary: #8b5cf6;
   --primary-hover: #7c3aed;
-  --primary-text: #111827;
-  --secondary-text: #4b5563;
+  --primary-text: #f8fafc;
+  --secondary-text: #94a3b8;
   --primary-btn-text: #ffffff;
 
-  --glass-bg: rgba(255, 255, 255, 0.7);
-  --glass-border: rgba(0, 0, 0, 0.08);
-  --glass-hover: rgba(0, 0, 0, 0.03);
+  --glass-bg: rgba(15, 16, 28, 0.82);
+  --glass-border: rgba(148, 163, 184, 0.16);
+  --glass-hover: rgba(139, 92, 246, 0.12);
 }
 
 /* Premium Visual Themes Override Definitions */
@@ -113,11 +117,19 @@
 @layer base {
   html, body {
     background-color: var(--bg-page);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 20% -10%, rgba(139, 92, 246, 0.14), transparent),
+      radial-gradient(ellipse 60% 40% at 85% 0%, rgba(16, 185, 129, 0.07), transparent);
     color: var(--primary-text);
     font-family: var(--font-sans);
     height: 100%;
     margin: 0;
     padding: 0;
+  }
+
+  select, option {
+    background-color: #12131f;
+    color: #f8fafc;
   }
 }
 
