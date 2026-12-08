@@ -117,10 +117,22 @@ async function checkReplicateRequestStatus({ predictionId, replicateToken }) {
       return { status: "completed", url: videoUrl };
     }
     if (data.status === "failed" || data.status === "canceled") {
-      return { status: "failed", error: data.error || "Error al procesar en Replicate" };
+      return { status: "failed", error: data.error || "Error al procesar en el motor de video." };
+    }
+    let progressHint =
+      data.status === "starting"
+        ? "Encendiendo GPU dedicada (puede tardar 1-2 min)..."
+        : "Renderizando cuadros y sincronizando audio en GPU...";
+    if (typeof data.logs === "string" && data.logs.trim()) {
+      const pctMatches = data.logs.match(/(\d{1,3})%/g);
+      if (pctMatches && pctMatches.length > 0) {
+        const lastPct = pctMatches[pctMatches.length - 1];
+        progressHint = `Renderizando video en GPU (${lastPct})...`;
+      }
     }
     return {
       status: data.status === "starting" ? "starting" : "processing",
+      progressHint,
     };
   } catch (err) {
     console.error("[REPLICATE_CHECK_STATUS_ERROR]", err);
@@ -229,12 +241,6 @@ export async function GET(req, { params }) {
     ) {
       const createdAtTime = new Date(creation.createdAt || Date.now()).getTime();
       const elapsedMinutes = (Date.now() - createdAtTime) / (60 * 1000);
-      if (elapsedMinutes > 8) {
-        creation = await safeUpdateCreationRecord(id, isDbRecord, {
-          status: "failed",
-          error: "Tiempo de espera agotado en el motor de video. Por favor reintenta la generación.",
-        });
-      } else {
       const isReqAdmin = Boolean(
         session?.user?.isAdmin ||
         session?.user?.role === "admin" ||
@@ -375,6 +381,12 @@ export async function GET(req, { params }) {
               status: "completed",
               url: res.url,
             });
+          } else {
+            creation = {
+              ...creation,
+              status: res.status || "processing",
+              progressHint: res.progressHint || null,
+            };
           }
         } else if (typeof creation.requestId === "string" && creation.requestId.startsWith("fal:")) {
           const parts = creation.requestId.split(":");
@@ -395,6 +407,12 @@ export async function GET(req, { params }) {
               status: "completed",
               url: res.url,
             });
+          } else {
+            creation = {
+              ...creation,
+              status: res.status || "processing",
+              progressHint: res.progressHint || null,
+            };
           }
         } else {
           try {
@@ -443,7 +461,13 @@ export async function GET(req, { params }) {
           }
         }
       }
-    }
+      if (activeStatuses.includes(creation.status) && elapsedMinutes > 20) {
+        creation = await safeUpdateCreationRecord(id, isDbRecord, {
+          status: "failed",
+          error:
+            "El renderizado superó los 20 minutos. Para videos más largos usa el Creador Completo o divide el guion en clips de 10-15 segundos.",
+        });
+      }
     }
 
     return NextResponse.json(formatCreationResponse(creation));

@@ -1884,7 +1884,7 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                       <div className="p-6 text-center space-y-3">
                         <FiLoader className="w-10 h-10 text-violet-400 animate-spin mx-auto" />
                         <p className="text-sm font-bold text-foreground">
-                          Generando tu video en GPU NVIDIA...
+                          {activeVideoGen.progressHint || "Generando tu video en GPU NVIDIA..."}
                         </p>
                         <p className="text-xs text-muted">
                           Esto suele tardar entre 45 segundos y 2 minutos mientras nuestro motor de video procesa tu escena y sincroniza el audio.
