@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
-import { authOptions, DEFAULT_FAL_KEY, DEFAULT_MUAPI_KEY, DEFAULT_REPLICATE_TOKEN, isServerMasterKey } from "@/lib/auth";
+import { authOptions, DEFAULT_FAL_KEY, DEFAULT_MUAPI_KEY, getReplicateToken, isServerMasterKey } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parseJsonArray, formatCreationResponse } from "@/lib/creations";
 import {
@@ -9,6 +9,9 @@ import {
   decodeStatelessCreationId,
   safeGetUserCustomApiKey,
 } from "@/lib/runtime-store";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function extractVideoUrl(checkData) {
   if (!checkData) return null;
@@ -231,7 +234,7 @@ export async function GET(req, { params }) {
           : null;
       const falApiKey = customKey || DEFAULT_FAL_KEY;
       const apiKey = customKey || DEFAULT_MUAPI_KEY;
-      const replicateToken = customKey || DEFAULT_REPLICATE_TOKEN;
+      const replicateToken = customKey || getReplicateToken();
 
       if (replicateToken || falApiKey || apiKey) {
         const multiRequestIds = parseJsonArray(creation.requestId);

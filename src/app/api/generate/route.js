@@ -5,7 +5,7 @@ import {
   authOptions,
   DEFAULT_FAL_KEY,
   DEFAULT_MUAPI_KEY,
-  DEFAULT_REPLICATE_TOKEN,
+  getReplicateToken,
   getElevenLabsApiKey,
   DEFAULT_ELEVENLABS_VOICE_ID,
   isServerMasterKey,
@@ -16,6 +16,7 @@ import {
   resolveElevenLabsVoiceId,
   synthesizeSpeechElevenLabs,
   uploadAudioToReplicateFiles,
+  ensureReplicateMediaUrl,
 } from "@/lib/elevenlabs";
 import { TIMELINE_TRANSITIONS } from "@/lib/ugcore-v3";
 import { formatCreationResponse } from "@/lib/creations";
@@ -25,6 +26,9 @@ import {
   safeCreateCreation,
   safeDeductCredits,
 } from "@/lib/runtime-store";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const REPLICATE_MODEL_MAP = {
   "ltx-video": "lightricks/ltx-video:8c47da666861d081eeb4d1261853087de23923a268a69b63febdf5dc1dee08e4",
@@ -408,29 +412,69 @@ async function compositeAvatarWithBackground({
 
     const composites = [];
 
-    // Avatar redimensionado para plano medio natural (waist-up portrait UGC)
-    const avatarWidth = Math.round(width * 0.85); // ~610px
-    const avatarHeight = Math.round(height * 0.75); // ~960px
+    // Detectar si el avatar es recorte PNG con transparencia real o foto opaca (JPEG/PNG sólido)
+    const rawAvatarMeta = await sharp(avatarBuffer).metadata();
+    const isTransparentCutout =
+      rawAvatarMeta.format === "png" && Boolean(rawAvatarMeta.hasAlpha);
 
-    const resizedAvatar = await sharp(avatarBuffer)
-      .resize(avatarWidth, avatarHeight, {
-        fit: "contain",
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      })
-      .toFormat("png")
-      .toBuffer();
+    if (isTransparentCutout || !backgroundBuffer) {
+      // Recorte transparente o sin fondo: plano medio amplio
+      const avatarWidth = Math.round(width * 0.85);
+      const avatarHeight = Math.round(height * 0.78);
 
-    const avatarMeta = await sharp(resizedAvatar).metadata();
-    const finalAvWidth = avatarMeta.width || avatarWidth;
-    const finalAvHeight = avatarMeta.height || avatarHeight;
-    const avatarLeft = Math.round((width - finalAvWidth) / 2);
-    const avatarTop = Math.round(height - finalAvHeight);
+      const resizedAvatar = await sharp(avatarBuffer)
+        .resize(avatarWidth, avatarHeight, {
+          fit: "contain",
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        })
+        .toFormat("png")
+        .toBuffer();
 
-    composites.push({
-      input: resizedAvatar,
-      left: Math.max(0, avatarLeft),
-      top: Math.max(0, avatarTop),
-    });
+      const avatarMeta = await sharp(resizedAvatar).metadata();
+      const finalAvWidth = avatarMeta.width || avatarWidth;
+      const finalAvHeight = avatarMeta.height || avatarHeight;
+      const avatarLeft = Math.round((width - finalAvWidth) / 2);
+      const avatarTop = Math.round(height - finalAvHeight);
+
+      composites.push({
+        input: resizedAvatar,
+        left: Math.max(0, avatarLeft),
+        top: Math.max(0, avatarTop),
+      });
+    } else {
+      // Foto de creador normal sobre foto de fondo: marco retrato editorial redondeado y limpio
+      // para lucir el fondo 9:16 alrededor y mantener el rostro nítido para SadTalker full-frame
+      const frameW = Math.round(width * 0.74); // ~532px
+      const frameH = Math.round(height * 0.58); // ~742px
+      const radius = 40;
+
+      const roundedMask = Buffer.from(
+        `<svg width="${frameW}" height="${frameH}"><rect x="0" y="0" width="${frameW}" height="${frameH}" rx="${radius}" ry="${radius}" fill="white"/></svg>`
+      );
+
+      const borderOverlay = Buffer.from(
+        `<svg width="${frameW}" height="${frameH}"><rect x="3" y="3" width="${frameW - 6}" height="${frameH - 6}" rx="${radius - 2}" ry="${radius - 2}" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="6"/></svg>`
+      );
+
+      const framedAvatar = await sharp(avatarBuffer)
+        .resize(frameW, frameH, { fit: "cover", position: "attention" })
+        .ensureAlpha()
+        .composite([
+          { input: roundedMask, blend: "dest-in" },
+          { input: borderOverlay, blend: "over" },
+        ])
+        .toFormat("png")
+        .toBuffer();
+
+      const avatarLeft = Math.round((width - frameW) / 2);
+      const avatarTop = Math.round(height * 0.23);
+
+      composites.push({
+        input: framedAvatar,
+        left: Math.max(0, avatarLeft),
+        top: Math.max(0, avatarTop),
+      });
+    }
 
     // Tarjeta de producto opcional en esquina
     if (productBuffer) {
@@ -677,7 +721,7 @@ export async function POST(req) {
     const replicateToken = (
       (rawCustomKey && (rawCustomKey.startsWith("r8_") || !rawCustomKey.startsWith("fal_")))
         ? rawCustomKey
-        : DEFAULT_REPLICATE_TOKEN
+        : getReplicateToken()
     ).trim();
 
     const falApiKey = (
@@ -847,17 +891,30 @@ export async function POST(req) {
 
       if (hasAvatarImage && isLipSyncRequested) {
         try {
-          // 1. Extraer el diálogo limpio en español dando prioridad al guion directo del usuario
-          const spokenText = extractSpeechDialogue(segment.prompt, userScript);
+          // 1. Extraer el diálogo limpio en español (en multi-escena cada escena habla su propio texto)
+          const spokenText = extractSpeechDialogue(
+            segment.prompt,
+            segments.length === 1 ? userScript : ""
+          );
 
           // 2. Componer la imagen 9:16 integrando fondo + avatar + producto si hay fondo o producto
-          const finalSourceImage = await compositeAvatarWithBackground({
+          const compositedImage = await compositeAvatarWithBackground({
             avatarUrl: effectiveAvatarUrl,
             backgroundUrl,
             productUrl: productUrls[0] || null,
             width: 720,
             height: 1280,
           });
+
+          const finalSourceImage =
+            activeEngine === "replicate"
+              ? await ensureReplicateMediaUrl({
+                  mediaUrl: compositedImage,
+                  replicateToken,
+                  defaultMime: "image/jpeg",
+                  filename: "ugcore-avatar-scene.jpg",
+                })
+              : compositedImage;
 
           if (activeEngine === "replicate") {
             // A. Sintetizar la voz HD: prioridad Audio propio > ElevenLabs Multilingual v2 > Kokoro-82M
@@ -866,7 +923,14 @@ export async function POST(req) {
               body.voiceGender === "male" ||
               voiceProfileId.includes("male");
 
-            let audioUrl = body.customVoiceAudioUrl || null;
+            let audioUrl = body.customVoiceAudioUrl
+              ? await ensureReplicateMediaUrl({
+                  mediaUrl: body.customVoiceAudioUrl,
+                  replicateToken,
+                  defaultMime: "audio/mpeg",
+                  filename: "ugcore-custom-voice.mp3",
+                })
+              : null;
 
             if (!audioUrl && shouldUseElevenLabs) {
               const resolvedVoiceId = resolveElevenLabsVoiceId({
@@ -902,7 +966,7 @@ export async function POST(req) {
               throw new Error("No se pudo obtener la URL del audio sintetizado.");
             }
 
-            // B. Animar los labios del avatar con definición y sonido sincronizado (SadTalker)
+            // B. Animar los labios del avatar preservando TODO el encuadre 9:16 (fondo + avatar + producto)
             const sadTalkerVersion = "3aa3dac9353cc4d6bd62a871be495160c7096b739f829cc6581e62381e136a3f";
             const sadTalkerRes = await fetch("https://api.replicate.com/v1/predictions", {
               method: "POST",
@@ -918,7 +982,8 @@ export async function POST(req) {
                   still_mode: true,
                   use_enhancer: true,
                   use_eyeblink: true,
-                  preprocess: "crop",
+                  preprocess: "full",
+                  size_of_image: 256,
                 },
               }),
             });

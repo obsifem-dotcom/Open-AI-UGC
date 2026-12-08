@@ -1738,7 +1738,9 @@ export default function Home() {
           consistencyDirective,
           images: combinedImageUrls,
           avatarUrl: resolvedAvatar,
-          backgroundUrl: customEnvImageUrl || (hasEnvRef ? effectiveEnvUrl : null) || effectiveEnvUrl || null,
+          backgroundUrl: useVirtualEnvImageRef
+            ? customEnvImageUrl || (hasEnvRef ? effectiveEnvUrl : null)
+            : null,
           productUrls: readyUserUrls,
           voiceEngine:
             elevenLabsConfigured && voiceEngine !== "kokoro"

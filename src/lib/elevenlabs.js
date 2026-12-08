@@ -138,13 +138,29 @@ export async function uploadAudioToReplicateFiles({
   replicateToken,
   filename = "elevenlabs-speech.mp3",
 }) {
+  return uploadBufferToReplicateFiles({
+    buffer,
+    dataUrl,
+    mimeType: "audio/mpeg",
+    replicateToken,
+    filename,
+  });
+}
+
+export async function uploadBufferToReplicateFiles({
+  buffer,
+  dataUrl,
+  mimeType = "application/octet-stream",
+  replicateToken,
+  filename = "ugcore-asset.bin",
+}) {
   if (!replicateToken || !buffer) {
     return dataUrl;
   }
 
   try {
     const formData = new FormData();
-    const blob = new Blob([buffer], { type: "audio/mpeg" });
+    const blob = new Blob([buffer], { type: mimeType });
     formData.append("content", blob, filename);
 
     const uploadRes = await fetch("https://api.replicate.com/v1/files", {
@@ -170,4 +186,31 @@ export async function uploadAudioToReplicateFiles({
   }
 
   return dataUrl;
+}
+
+export async function ensureReplicateMediaUrl({
+  mediaUrl,
+  replicateToken,
+  defaultMime = "image/jpeg",
+  filename = "ugcore-source.jpg",
+}) {
+  if (!mediaUrl || typeof mediaUrl !== "string") return mediaUrl;
+  if (!mediaUrl.startsWith("data:") || !replicateToken) {
+    return mediaUrl;
+  }
+  try {
+    const match = mediaUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) return mediaUrl;
+    const mimeType = match[1] || defaultMime;
+    const buffer = Buffer.from(match[2], "base64");
+    return await uploadBufferToReplicateFiles({
+      buffer,
+      dataUrl: mediaUrl,
+      mimeType,
+      replicateToken,
+      filename,
+    });
+  } catch {
+    return mediaUrl;
+  }
 }

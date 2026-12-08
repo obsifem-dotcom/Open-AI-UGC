@@ -70,11 +70,15 @@ export const DEFAULT_FAL_KEY = (
   ""
 ).trim();
 
-export const DEFAULT_REPLICATE_TOKEN = (
-  process.env.REPLICATE_API_TOKEN ||
-  process.env.REPLICATE_TOKEN ||
-  ""
-).trim();
+export function getReplicateToken() {
+  const raw =
+    process.env.REPLICATE_API_TOKEN ||
+    process.env.REPLICATE_TOKEN ||
+    "";
+  return raw.trim().replace(/^["']+|["']+$/g, "").trim();
+}
+
+export const DEFAULT_REPLICATE_TOKEN = getReplicateToken();
 
 export function getElevenLabsApiKeyInfo() {
   const candidates = [
