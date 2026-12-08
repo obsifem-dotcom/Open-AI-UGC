@@ -781,25 +781,76 @@ export default function Home() {
     return envObj?.previewUrl || null;
   };
 
+  // Comprime imágenes pesadas en el navegador (<300KB, max 1280px) para evitar el límite 4.5MB de Vercel (413 Request Entity Too Large)
+  const optimizeImageFileForUpload = async (file, maxDim = 1280, quality = 0.84) => {
+    if (!file || !file.type?.startsWith("image/")) {
+      return { file, dataUrl: null };
+    }
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      const imgEl = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = bitmapUrl;
+      });
+      URL.revokeObjectURL(bitmapUrl);
+
+      let { width, height } = imgEl;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(imgEl, 0, 0, width, height);
+
+      const isPng = file.type === "image/png";
+      const outMime = isPng && file.size < 1200000 ? "image/png" : "image/jpeg";
+      const blob = await new Promise((resolve) =>
+        canvas.toBlob(resolve, outMime, outMime === "image/jpeg" ? quality : undefined)
+      );
+      if (!blob) return { file, dataUrl: null };
+
+      const ext = outMime === "image/png" ? "png" : "jpg";
+      const baseName = (file.name || "image").replace(/\.[^.]+$/, "");
+      const optimizedFile = new File([blob], `${baseName}.${ext}`, { type: outMime });
+      const dataUrl = canvas.toDataURL(outMime, outMime === "image/jpeg" ? quality : undefined);
+      return { file: optimizedFile, dataUrl };
+    } catch {
+      return { file, dataUrl: null };
+    }
+  };
+
   const handleCustomEnvUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     setIsUploadingCustomEnv(true);
     try {
+      const { file, dataUrl } = await optimizeImageFileForUpload(rawFile);
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/upload", {
         method: "POST",
         body: formData,
       });
-      if (!response.ok) throw new Error("No se pudo subir el fondo virtual");
-      const data = await response.json();
-      setCustomEnvImageUrl(data.url);
+      let finalUrl = dataUrl;
+      if (response.ok) {
+        const data = await response.json();
+        finalUrl = data.url || dataUrl;
+      }
+      if (!finalUrl) throw new Error("No se pudo procesar el fondo virtual");
+      setCustomEnvImageUrl(finalUrl);
       setInfluencerVirtualEnvId("custom-environment");
       setUseVirtualEnvImageRef(true);
+      toast.success("Foto de fondo cargada y optimizada.");
     } catch (error) {
       console.error("Custom environment upload error:", error);
-      alert("Error al subir la imagen de entorno virtual personalizado.");
+      toast.error("Error al subir la imagen de fondo.");
     } finally {
       setIsUploadingCustomEnv(false);
       if (envInputRef.current) envInputRef.current.value = "";
@@ -807,24 +858,30 @@ export default function Home() {
   };
 
   const handleCustomFaceUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     setIsUploadingCustomFace(true);
     try {
+      const { file, dataUrl } = await optimizeImageFileForUpload(rawFile);
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/upload", {
         method: "POST",
         body: formData,
       });
-      if (!response.ok) throw new Error("No se pudo subir la foto de rostro");
-      const data = await response.json();
-      setCustomFaceUrl(data.url);
+      let finalUrl = dataUrl;
+      if (response.ok) {
+        const data = await response.json();
+        finalUrl = data.url || dataUrl;
+      }
+      if (!finalUrl) throw new Error("No se pudo procesar la foto de rostro");
+      setCustomFaceUrl(finalUrl);
       setInfluencerFacePresetId("custom-upload");
       setUseInfluencerReferenceImage(true);
+      toast.success("Foto del creador cargada y optimizada.");
     } catch (error) {
       console.error("Custom face upload error:", error);
-      alert("Error al subir la foto de rostro personalizada.");
+      toast.error("Error al subir la foto de rostro.");
     } finally {
       setIsUploadingCustomFace(false);
       if (faceInputRef.current) faceInputRef.current.value = "";
@@ -1190,23 +1247,28 @@ export default function Home() {
   };
 
   const handleTwinFaceUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     setIsUploadingTwinMedia(true);
     try {
+      const { file, dataUrl } = await optimizeImageFileForUpload(rawFile);
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/upload", {
         method: "POST",
         body: formData,
       });
-      if (!response.ok) throw new Error("No se pudo subir el fotograma facial");
-      const data = await response.json();
-      setTwinFaceImageUrl(data.url);
-      setCustomFaceUrl(data.url);
+      let finalUrl = dataUrl;
+      if (response.ok) {
+        const data = await response.json();
+        finalUrl = data.url || dataUrl;
+      }
+      if (!finalUrl) throw new Error("No se pudo subir el fotograma facial");
+      setTwinFaceImageUrl(finalUrl);
+      setCustomFaceUrl(finalUrl);
     } catch (err) {
       console.error("Twin face upload error:", err);
-      alert("Error al subir el fotograma facial del Gemelo Digital.");
+      toast.error("Error al subir el fotograma facial del Gemelo Digital.");
     } finally {
       setIsUploadingTwinMedia(false);
       if (twinFaceInputRef.current) twinFaceInputRef.current.value = "";
@@ -1434,9 +1496,11 @@ export default function Home() {
     setUploadedImages((prev) => [...prev, newImages].flat());
 
     for (const img of newImages) {
+      const { file: optimizedFile, dataUrl: compressedDataUrl } =
+        await optimizeImageFileForUpload(img.file);
       try {
         const formData = new FormData();
-        formData.append("file", img.file);
+        formData.append("file", optimizedFile);
 
         const response = await fetch("/api/upload", {
           method: "POST",
@@ -1450,18 +1514,20 @@ export default function Home() {
         setUploadedImages((prev) =>
           prev.map((p) =>
             p.id === img.id
-              ? { ...p, status: "ready", url: data.url || img.preview }
+              ? { ...p, status: "ready", url: data.url || compressedDataUrl || img.preview }
               : p
           )
         );
       } catch (error) {
         console.warn("Upload fallback activated:", error);
-        const fallbackUrl = await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve(reader.result || img.preview);
-          reader.onerror = () => resolve(img.preview);
-          reader.readAsDataURL(img.file);
-        });
+        const fallbackUrl =
+          compressedDataUrl ||
+          (await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result || img.preview);
+            reader.onerror = () => resolve(img.preview);
+            reader.readAsDataURL(optimizedFile);
+          }));
         setUploadedImages((prev) =>
           prev.map((p) =>
             p.id === img.id ? { ...p, status: "ready", url: fallbackUrl } : p
@@ -1745,7 +1811,9 @@ export default function Home() {
           scenes: activeScenes,
           videoMode,
           consistencyDirective,
-          images: combinedImageUrls,
+          images: combinedImageUrls.filter(
+            (u) => typeof u === "string" && (!u.startsWith("data:") || u.length < 250000)
+          ),
           avatarUrl: resolvedAvatar,
           backgroundUrl: useVirtualEnvImageRef
             ? customEnvImageUrl || (hasEnvRef ? effectiveEnvUrl : null)
@@ -1768,7 +1836,20 @@ export default function Home() {
         }),
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        if (response.status === 413 || /request entity too large/i.test(rawText)) {
+          throw new Error(
+            "Las imágenes o el audio son demasiado pesados para enviarse juntos. Vuelve a subir la foto (ahora se comprime automáticamente) e inténtalo de nuevo."
+          );
+        }
+        throw new Error(
+          `Respuesta inesperada del servidor (${response.status}): ${rawText.slice(0, 120)}`
+        );
+      }
       if (!response.ok || data.error) {
         throw new Error(data.error || "Error al iniciar la generación");
       }
