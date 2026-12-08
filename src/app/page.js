@@ -869,6 +869,10 @@ export default function Home() {
       const res = await fetch("/api/elevenlabs/voices", { headers });
       const data = await res.json();
       if (res.ok && data.configured) {
+        if (data.clearLocalKey && typeof window !== "undefined") {
+          window.localStorage.removeItem("ugcore_elevenlabs_key");
+          setUserElevenLabsKey("");
+        }
         setElevenLabsConfigured(true);
         setElevenLabsVoices(Array.isArray(data.voices) ? data.voices : []);
         setElevenLabsSubscription(data.subscription || null);
@@ -912,7 +916,12 @@ export default function Home() {
         const res = await fetch("/api/elevenlabs/voices", { headers });
         const data = await res.json();
         if (!active) return;
-        if (savedKey) setUserElevenLabsKey(savedKey);
+        if (data.clearLocalKey) {
+          window.localStorage.removeItem("ugcore_elevenlabs_key");
+          setUserElevenLabsKey("");
+        } else if (savedKey) {
+          setUserElevenLabsKey(savedKey);
+        }
         if (res.ok && data.configured) {
           setElevenLabsConfigured(true);
           setElevenLabsVoices(Array.isArray(data.voices) ? data.voices : []);

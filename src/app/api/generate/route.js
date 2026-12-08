@@ -676,11 +676,13 @@ export async function POST(req) {
       typeof body.voiceSpeedId === "string" ? body.voiceSpeedId.trim() : "relaxed";
     const elevenLabsVoiceId =
       typeof body.elevenLabsVoiceId === "string" ? body.elevenLabsVoiceId.trim() : "";
-    const elevenLabsApiKey = (
+    const clientElKey = (
       (req.headers.get("x-elevenlabs-api-key") || "").trim() ||
-      (typeof body.elevenLabsApiKey === "string" ? body.elevenLabsApiKey.trim() : "") ||
-      getElevenLabsApiKey()
+      (typeof body.elevenLabsApiKey === "string" ? body.elevenLabsApiKey.trim() : "")
     ).trim();
+    const validClientElKey =
+      clientElKey.length >= 20 && clientElKey.startsWith("sk_") ? clientElKey : "";
+    const elevenLabsApiKey = (getElevenLabsApiKey() || validClientElKey).trim();
     const shouldUseElevenLabs = Boolean(
       elevenLabsApiKey && voiceEngine !== "kokoro"
     );

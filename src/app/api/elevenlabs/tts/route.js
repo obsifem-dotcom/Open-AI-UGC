@@ -14,7 +14,13 @@ export async function POST(req) {
     const body = await req.json();
     const headerKey = (req.headers.get("x-elevenlabs-api-key") || "").trim();
     const bodyKey = typeof body.elevenLabsApiKey === "string" ? body.elevenLabsApiKey.trim() : "";
-    const apiKey = headerKey || bodyKey || getElevenLabsApiKey();
+    const clientCandidate = headerKey || bodyKey;
+    const validClientKey =
+      clientCandidate.length >= 20 && clientCandidate.startsWith("sk_")
+        ? clientCandidate
+        : "";
+    const serverKey = getElevenLabsApiKey();
+    const apiKey = serverKey || validClientKey;
 
     if (!apiKey) {
       return NextResponse.json(

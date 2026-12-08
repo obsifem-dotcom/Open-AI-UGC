@@ -5,12 +5,18 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req) {
   try {
-    const headerKey = (req.headers.get("x-elevenlabs-api-key") || "")
+    const rawHeaderKey = (req.headers.get("x-elevenlabs-api-key") || "")
       .trim()
       .replace(/^["']+|["']+$/g, "")
       .trim();
     const serverInfo = getElevenLabsApiKeyInfo();
-    const apiKey = headerKey || serverInfo.key;
+    const validHeaderKey =
+      rawHeaderKey.length >= 20 && rawHeaderKey.startsWith("sk_")
+        ? rawHeaderKey
+        : "";
+    let apiKey = validHeaderKey || serverInfo.key;
+    let usingServerKey = !validHeaderKey;
+    let clearLocalKey = Boolean(rawHeaderKey && !validHeaderKey && serverInfo.key);
 
     if (!apiKey) {
       return NextResponse.json({
@@ -22,16 +28,27 @@ export async function GET(req) {
       });
     }
 
-    const [voicesRes, subRes] = await Promise.all([
-      fetch("https://api.elevenlabs.io/v1/voices", {
-        headers: { "xi-api-key": apiKey },
-        cache: "no-store",
-      }),
-      fetch("https://api.elevenlabs.io/v1/user/subscription", {
-        headers: { "xi-api-key": apiKey },
-        cache: "no-store",
-      }).catch(() => null),
-    ]);
+    const fetchElevenLabs = async (key) =>
+      Promise.all([
+        fetch("https://api.elevenlabs.io/v1/voices", {
+          headers: { "xi-api-key": key },
+          cache: "no-store",
+        }),
+        fetch("https://api.elevenlabs.io/v1/user/subscription", {
+          headers: { "xi-api-key": key },
+          cache: "no-store",
+        }).catch(() => null),
+      ]);
+
+    let [voicesRes, subRes] = await fetchElevenLabs(apiKey);
+
+    // If a stale browser key failed with 401 but Vercel server key exists, automatically recover with server key
+    if (!voicesRes.ok && voicesRes.status === 401 && !usingServerKey && serverInfo.key && serverInfo.key !== apiKey) {
+      apiKey = serverInfo.key;
+      usingServerKey = true;
+      clearLocalKey = true;
+      [voicesRes, subRes] = await fetchElevenLabs(apiKey);
+    }
 
     if (!voicesRes.ok) {
       const errText = await voicesRes.text();
@@ -59,8 +76,9 @@ export async function GET(req) {
         }
         return NextResponse.json({
           configured: true,
-          source: headerKey ? "client" : "server",
-          envName: headerKey ? "header" : serverInfo.envName,
+          source: usingServerKey ? "server" : "client",
+          envName: usingServerKey ? serverInfo.envName : "header",
+          clearLocalKey,
           limitedPermissions: true,
           warning: detailMessage,
           defaultVoiceId: DEFAULT_ELEVENLABS_VOICE_ID || null,
@@ -72,7 +90,7 @@ export async function GET(req) {
       return NextResponse.json(
         {
           configured: false,
-          envName: headerKey ? "header" : serverInfo.envName,
+          envName: usingServerKey ? serverInfo.envName : "header",
           keyLength: apiKey.length,
           hasSkPrefix: apiKey.startsWith("sk_"),
           elevenLabsStatus: detailStatus,
@@ -120,7 +138,8 @@ export async function GET(req) {
 
     return NextResponse.json({
       configured: true,
-      source: headerKey ? "client" : "server",
+      source: usingServerKey ? "server" : "client",
+      clearLocalKey,
       defaultVoiceId: DEFAULT_ELEVENLABS_VOICE_ID || null,
       voices,
       subscription,
