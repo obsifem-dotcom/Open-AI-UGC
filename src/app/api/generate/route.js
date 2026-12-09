@@ -619,11 +619,11 @@ async function resolveReplicateModelMeta({ ownerModel, fallbackVersion, replicat
     });
     if (res.ok) {
       const data = await res.json();
-      const latestId = data?.latest_version?.id;
+      const latestId = data?.latest_version?.id || null;
       const inputProps =
         data?.latest_version?.openapi_schema?.components?.schemas?.Input?.properties || null;
-      if (latestId) {
-        const entry = { versionId: latestId, inputProps, ts: Date.now() };
+      if (latestId || inputProps) {
+        const entry = { versionId: latestId || fallbackVersion, inputProps, ts: Date.now() };
         replicateVersionCache.set(ownerModel, entry);
         return entry;
       }
@@ -633,6 +633,97 @@ async function resolveReplicateModelMeta({ ownerModel, fallbackVersion, replicat
   }
 
   return { versionId: fallbackVersion, inputProps: null, ts: Date.now() };
+}
+
+/**
+ * Integra de forma fotorrealista el rostro exacto del usuario dentro de la escena creativa
+ * descrita en la Caja 1 (Prompt Visual), usando Flux Kontext Pro (~4-5s) antes de animar el video.
+ */
+async function fusePersonIntoCreativeScene({
+  avatarUrl,
+  visualPrompt,
+  aspectRatio = "9:16",
+  replicateToken,
+}) {
+  if (!avatarUrl || !visualPrompt || visualPrompt.trim().length < 8 || !replicateToken) {
+    return null;
+  }
+
+  try {
+    const uploadedAvatar = await ensureReplicateMediaUrl({
+      mediaUrl: avatarUrl,
+      replicateToken,
+      defaultMime: "image/jpeg",
+      filename: "ugcore-avatar-ref.jpg",
+    });
+
+    const normalizedAspect =
+      aspectRatio === "16:9" || aspectRatio === "9:16" || aspectRatio === "1:1"
+        ? aspectRatio
+        : "9:16";
+
+    const fusionPrompt = [
+      "Preserve the EXACT same person, face, facial features, eyes, hair, and likeness from the reference photo, clearly visible facing the camera in a natural photorealistic medium shot with head, face, and upper torso clearly framed.",
+      `Place this exact person seamlessly inside the following newly created scene (DO NOT keep the original photo background; build the full requested setting, environment, lighting, wardrobe, and objects): ${visualPrompt.trim()}.`,
+      "Cinematic natural lighting, authentic realistic skin texture, sharp focus on the person's face, vivid commercial film still, no text, no watermarks.",
+    ].join(" ");
+
+    const res = await fetch(
+      "https://api.replicate.com/v1/models/black-forest-labs/flux-kontext-pro/predictions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${replicateToken}`,
+          "Content-Type": "application/json",
+          Prefer: "wait=45",
+        },
+        body: JSON.stringify({
+          input: {
+            prompt: fusionPrompt,
+            input_image: uploadedAvatar,
+            aspect_ratio: normalizedAspect,
+            output_format: "jpg",
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      console.warn(`[SCENE_FUSION_HTTP_${res.status}]`);
+      return null;
+    }
+
+    const data = await res.json();
+    if (data.status === "succeeded" && data.output) {
+      return typeof data.output === "string" ? data.output : data.output[0] || null;
+    }
+
+    const pollUrl =
+      data.urls?.get || (data.id ? `https://api.replicate.com/v1/predictions/${data.id}` : null);
+    if (pollUrl) {
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const check = await fetch(pollUrl, {
+          headers: { Authorization: `Bearer ${replicateToken}` },
+          cache: "no-store",
+        });
+        if (!check.ok) continue;
+        const pollData = await check.json();
+        if (pollData.status === "succeeded" && pollData.output) {
+          return typeof pollData.output === "string"
+            ? pollData.output
+            : pollData.output[0] || null;
+        }
+        if (pollData.status === "failed" || pollData.status === "canceled") {
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[SCENE_FUSION_FALLBACK]", err?.message || err);
+  }
+
+  return null;
 }
 
 function buildSadTalkerInput({ sourceImage, drivenAudio, inputProps }) {
@@ -813,6 +904,7 @@ export async function POST(req) {
     const avatarUrl = isValidMediaUri(body.avatarUrl)
       ? body.avatarUrl.trim()
       : null;
+    const sceneAlreadyFused = body.sceneAlreadyFused === true;
     const backgroundUrl = isValidMediaUri(body.backgroundUrl)
       ? body.backgroundUrl.trim()
       : null;
@@ -1039,7 +1131,7 @@ export async function POST(req) {
 
     for (const segment of segments) {
       // =========================================================================
-      // RUTA A: GOOGLE VEO 3 FAST (Videos cinematográficos vívidos, contextos ricos + audio y voz nativa en español)
+      // RUTA A: UGCORE CINEMA 4K (Veo 3.1 Reference-to-Video + Fusión Creativa de Rostro y Caja 1)
       // =========================================================================
       if (activeEngine === "replicate" && (modelId === "veo-3-fast" || modelId === "veo-3-1")) {
         const sceneVisual =
@@ -1049,76 +1141,152 @@ export async function POST(req) {
             .replace(/Audio Synthesizer:[^.]*\./gi, "")
             .replace(/\s+/g, " ")
             .trim() ||
-          "Cinematic hyper-realistic vertical video, warm natural studio light, vivid organic textures, smooth steady handheld camera";
+          "Cinematic hyper-realistic vertical video, warm natural studio light, vivid organic textures, smooth steady camera motion";
 
         const dialogueLine =
           segments.length === 1 && userScript
             ? userScript
             : "";
 
-        const veoPrompt = dialogueLine
-          ? `${sceneVisual}. The presenter looks naturally toward the camera with authentic vivid expressions and hand gestures, speaking clearly in warm natural Latin American Spanish with synchronized lip movement, saying: "${dialogueLine}"`
-          : sceneVisual;
+        const hasPersonRef = Boolean(avatarUrl && body.useAvatarForVeo !== false);
+        const subjectDirective = hasPersonRef
+          ? "Feature the EXACT same person and face from the reference image clearly visible on camera in a natural medium close-up shot (eyes, face, and upper body clearly framed), seamlessly living and moving inside this newly created scene—do NOT reproduce a static raw photo."
+          : "Create a vivid, dynamic, newly composed cinematic video scene with real camera movement and rich environmental depth—do NOT freeze on a static photo.";
 
-        const veoCandidates = ["google/veo-3.1-fast", "google/veo-3.1"];
+        const speechDirective = dialogueLine
+          ? `The presenter looks naturally toward the camera with expressive facial expressions and authentic hand gestures, speaking clearly in warm natural Latin American Spanish with accurate lip-sync, saying: "${dialogueLine}"`
+          : "Smooth, lifelike cinematic movement, natural expressions, and rich atmospheric audio.";
+
+        const veoPrompt = `VISUAL SCENE DIRECTION (FOLLOW STRICTLY): ${sceneVisual}. ${subjectDirective} ${speechDirective}`;
+
+        const requestedAspect =
+          settings.aspect_ratio === "16:9" || settings.aspect_ratio === "9:16"
+            ? settings.aspect_ratio
+            : "9:16";
+
+        const allowedDurs = [4, 6, 8];
+        const targetDur = Number(segment.duration || settings.duration || 8);
+        const snappedDuration = allowedDurs.reduce((prev, curr) =>
+          Math.abs(curr - targetDur) < Math.abs(prev - targetDur) ? curr : prev
+        );
+
+        const rawRefCandidates = [
+          hasPersonRef ? avatarUrl : null,
+          backgroundUrl,
+          ...productUrls,
+        ]
+          .filter(Boolean)
+          .slice(0, 3);
+
+        let uploadedRefs = [];
+        if (rawRefCandidates.length > 0) {
+          uploadedRefs = await Promise.all(
+            rawRefCandidates.map((refUrl, idx) =>
+              ensureReplicateMediaUrl({
+                mediaUrl: refUrl,
+                replicateToken,
+                defaultMime: "image/jpeg",
+                filename: `ugcore-veo-ref-${idx + 1}.jpg`,
+              })
+            )
+          );
+        }
+
+        let fusedCreativeFrameUrl = null;
+        const getOrCreateFusedFrame = async () => {
+          if (fusedCreativeFrameUrl) return fusedCreativeFrameUrl;
+          if (!hasPersonRef) return null;
+          if (sceneAlreadyFused) {
+            fusedCreativeFrameUrl = uploadedRefs[0] || avatarUrl;
+            return fusedCreativeFrameUrl;
+          }
+          if (visualPrompt && visualPrompt.length >= 8) {
+            fusedCreativeFrameUrl = await fusePersonIntoCreativeScene({
+              avatarUrl,
+              visualPrompt: sceneVisual,
+              aspectRatio: requestedAspect,
+              replicateToken,
+            });
+          }
+          return fusedCreativeFrameUrl;
+        };
+
+        // Plan ordenado de intentos:
+        // 1) Si el usuario ya fusionó su escena en el botón de vista previa -> animar esa escena exacta con veo-3.1-fast
+        // 2) Si subió fotos + Caja 1 -> Reference-to-Video (reference_images, SIN bloquear el frame 1 con image)
+        // 3) Si reference_images no está disponible en veo-3.1-fast -> fusionar rostro + Caja 1 con Flux Kontext Pro y animar la nueva escena en veo-3.1-fast
+        // 4) Fallback final -> google/veo-3.1 (reference_images o escena fusionada)
+        const veoPlan = [];
+        if (sceneAlreadyFused && uploadedRefs[0]) {
+          veoPlan.push({ model: "google/veo-3.1-fast", mode: "approved_frame" });
+          veoPlan.push({ model: "google/veo-3.1", mode: "approved_frame" });
+        } else if (uploadedRefs.length > 0) {
+          veoPlan.push({ model: "google/veo-3.1-fast", mode: "reference_images" });
+          if (hasPersonRef && visualPrompt && visualPrompt.length >= 8) {
+            veoPlan.push({ model: "google/veo-3.1-fast", mode: "fused_scene_image" });
+          }
+          veoPlan.push({ model: "google/veo-3.1", mode: "reference_images" });
+          if (hasPersonRef) {
+            veoPlan.push({ model: "google/veo-3.1", mode: "fused_scene_image" });
+          } else {
+            veoPlan.push({ model: "google/veo-3.1-fast", mode: "text_only" });
+          }
+        } else {
+          veoPlan.push({ model: "google/veo-3.1-fast", mode: "text_only" });
+          veoPlan.push({ model: "google/veo-3.1", mode: "text_only" });
+        }
+
         let repId = null;
         let lastVeoErr = null;
 
-        for (const candidateModel of veoCandidates) {
+        for (const step of veoPlan) {
           try {
             const veoMeta = await resolveReplicateModelMeta({
-              ownerModel: candidateModel,
+              ownerModel: step.model,
               fallbackVersion: null,
               replicateToken,
             });
-            const veoProps = veoMeta?.inputProps || {};
+            const veoProps = veoMeta?.inputProps || null;
+
+            if (step.mode === "reference_images" && veoProps && !("reference_images" in veoProps)) {
+              // Este modelo no declara reference_images: saltar al paso siguiente (escena fusionada creativa)
+              continue;
+            }
+
             const veoInput = {
               prompt: veoPrompt,
             };
 
-            const requestedAspect =
-              settings.aspect_ratio === "16:9" || settings.aspect_ratio === "9:16"
-                ? settings.aspect_ratio
-                : "9:16";
-            if (!veoMeta?.inputProps || "aspect_ratio" in veoProps) {
+            if (!veoProps || "aspect_ratio" in veoProps) {
               veoInput.aspect_ratio = requestedAspect;
             }
-            if (veoMeta?.inputProps && "duration" in veoProps) {
-              const allowedDurs = [4, 6, 8];
-              const targetDur = Number(segment.duration || settings.duration || 8);
-              veoInput.duration = allowedDurs.reduce((prev, curr) =>
-                Math.abs(curr - targetDur) < Math.abs(prev - targetDur) ? curr : prev
-              );
+            if (!veoProps || "duration" in veoProps) {
+              // reference_images en Veo 3.1 requiere estrictamente duration: 8
+              veoInput.duration = step.mode === "reference_images" ? 8 : snappedDuration;
             }
-            if (veoMeta?.inputProps && "generate_audio" in veoProps) {
+            if (!veoProps || "generate_audio" in veoProps) {
               veoInput.generate_audio = true;
             }
 
-            const veoRefCandidate =
-              (avatarUrl && body.useAvatarForVeo !== false ? avatarUrl : null) ||
-              productUrls[0] ||
-              backgroundUrl ||
-              null;
-
-            if (veoRefCandidate && (!veoMeta?.inputProps || "image" in veoProps)) {
-              const uploadedRef = await ensureReplicateMediaUrl({
-                mediaUrl: veoRefCandidate,
-                replicateToken,
-                defaultMime: "image/jpeg",
-                filename: "ugcore-veo-ref.jpg",
-              });
-              veoInput.image = uploadedRef;
+            if (step.mode === "reference_images") {
+              veoInput.reference_images = uploadedRefs;
+            } else if (step.mode === "approved_frame") {
+              veoInput.image = uploadedRefs[0];
+            } else if (step.mode === "fused_scene_image") {
+              const fusedUrl = await getOrCreateFusedFrame();
+              if (!fusedUrl) continue;
+              veoInput.image = fusedUrl;
             }
 
             repId = await createReplicateOfficialPrediction({
-              ownerModel: candidateModel,
+              ownerModel: step.model,
               input: veoInput,
               replicateToken,
             });
             break;
           } catch (err) {
             lastVeoErr = err;
-            console.warn(`[VEO_FALLBACK:${candidateModel}]`, err?.message || err);
+            console.warn(`[VEO_STEP_FALLBACK:${step.model}:${step.mode}]`, err?.message || err);
           }
         }
 
@@ -1151,15 +1319,33 @@ export async function POST(req) {
             segments.length === 1 ? userScript : ""
           );
 
-          // 2. Componer la imagen 9:16 (540x960 para renderizado ~2x más rápido y estable en GPU de Replicate)
-          const compositedImage = await compositeAvatarWithBackground({
-            avatarUrl: effectiveAvatarUrl,
-            backgroundUrl,
-            productUrl: productUrls[0] || null,
-            replicateToken,
-            width: 540,
-            height: 960,
-          });
+          // 2. Construir la escena visual respetando la Caja 1 (Prompt Visual) + Rostro real del usuario
+          let preparedSceneImage = null;
+          if (
+            activeEngine === "replicate" &&
+            avatarUrl &&
+            visualPrompt &&
+            visualPrompt.length >= 8 &&
+            !sceneAlreadyFused
+          ) {
+            preparedSceneImage = await fusePersonIntoCreativeScene({
+              avatarUrl,
+              visualPrompt,
+              aspectRatio: settings.aspect_ratio || "9:16",
+              replicateToken,
+            });
+          }
+
+          const compositedImage =
+            preparedSceneImage ||
+            (await compositeAvatarWithBackground({
+              avatarUrl: effectiveAvatarUrl,
+              backgroundUrl,
+              productUrl: productUrls[0] || null,
+              replicateToken,
+              width: settings.aspect_ratio === "16:9" ? 960 : 540,
+              height: settings.aspect_ratio === "16:9" ? 540 : 960,
+            }));
 
           const finalSourceImage =
             activeEngine === "replicate"
@@ -1398,10 +1584,25 @@ export async function POST(req) {
               : "9:16",
         };
 
-        const bRollImage = productUrls[0] || backgroundUrl || activeImages[0];
+        let bRollImage = productUrls[0] || backgroundUrl || (avatarUrl || null);
+        if (avatarUrl && visualPrompt && visualPrompt.length >= 8 && !sceneAlreadyFused) {
+          const fusedBRoll = await fusePersonIntoCreativeScene({
+            avatarUrl,
+            visualPrompt: cleanVisualPrompt,
+            aspectRatio: repInput.aspect_ratio,
+            replicateToken,
+          });
+          if (fusedBRoll) bRollImage = fusedBRoll;
+        }
         if (bRollImage) {
-          repInput.image = bRollImage;
-          repInput.input_image = bRollImage;
+          const uploadedBRoll = await ensureReplicateMediaUrl({
+            mediaUrl: bRollImage,
+            replicateToken,
+            defaultMime: "image/jpeg",
+            filename: "ugcore-cine-scene.jpg",
+          });
+          repInput.image = uploadedBRoll;
+          repInput.input_image = uploadedBRoll;
         }
 
         const repResponse = await fetch("https://api.replicate.com/v1/predictions", {

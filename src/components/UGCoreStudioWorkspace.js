@@ -193,6 +193,7 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
   const [visualPrompt, setVisualPrompt] = useState("");
   const [spokenScript, setSpokenScript] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
+  const [sceneAlreadyFused, setSceneAlreadyFused] = useState(false);
   const [backgroundUrl, setBackgroundUrl] = useState("");
   const [isUploadingAsset, setIsUploadingAsset] = useState(false);
   const [isIntegratingKontext, setIsIntegratingKontext] = useState(false);
@@ -419,6 +420,7 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
         throw new Error(data.error || "No se pudo integrar la escena.");
       }
       setAvatarUrl(data.imageUrl);
+      setSceneAlreadyFused(true);
       setBackgroundUrl(""); // Already fused photorealistically!
       syncCredits(data.remainingCredits);
       toast.success("✨ ¡Escena fotorrealista creada! Ahora dale a Generar Video.");
@@ -460,6 +462,7 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
             resolution: "720p",
           },
           avatarUrl: avatarUrl || null,
+          sceneAlreadyFused,
           backgroundUrl: backgroundUrl || null,
           images: [avatarUrl, backgroundUrl].filter(Boolean),
           voiceEngine: elConfigured ? "elevenlabs" : "auto",
@@ -1606,7 +1609,10 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                           onClick={() => {
                             setVisualPrompt(sc.visualPrompt);
                             setSpokenScript(sc.spokenScript);
-                            if (sc.imageUrl) setAvatarUrl(sc.imageUrl);
+                            if (sc.imageUrl) {
+                              setAvatarUrl(sc.imageUrl);
+                              setSceneAlreadyFused(true);
+                            }
                             setActiveTab("video");
                             toast.success("Escena enviada al Estudio de Video.");
                           }}
@@ -1690,7 +1696,10 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                     </div>
                     <textarea
                       value={visualPrompt}
-                      onChange={(e) => setVisualPrompt(e.target.value)}
+                      onChange={(e) => {
+                        setVisualPrompt(e.target.value);
+                        if (sceneAlreadyFused) setSceneAlreadyFused(false);
+                      }}
                       rows={3}
                       placeholder="Describe TODO lo que quieres que aparezca en el video: lugar, contexto, objetos (ej. cuencos tibetanos, velas, naturaleza), luz cálida, ropa, gestos de manos y movimiento de cámara..."
                       className="w-full bg-transparent text-xs sm:text-sm text-foreground placeholder-muted outline-none resize-none leading-relaxed"
@@ -1728,12 +1737,15 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                     <div className="p-3 rounded-xl bg-bg-page border border-glass-border space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold text-foreground">
-                          👤 Foto del Personaje / Escena
+                          👤 Foto de tu Rostro / Personaje
                         </span>
                         {avatarUrl && (
                           <button
                             type="button"
-                            onClick={() => setAvatarUrl("")}
+                            onClick={() => {
+                              setAvatarUrl("");
+                              setSceneAlreadyFused(false);
+                            }}
                             className="text-[10px] text-rose-400 hover:underline cursor-pointer"
                           >
                             Quitar
@@ -1746,28 +1758,38 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                         accept="image/*"
                         className="hidden"
                         onChange={(e) =>
-                          handleFileUpload(e.target.files?.[0], setAvatarUrl)
+                          handleFileUpload(e.target.files?.[0], (url) => {
+                            setAvatarUrl(url);
+                            setSceneAlreadyFused(false);
+                          })
                         }
                       />
                       {avatarUrl ? (
-                        <div className="flex items-center gap-2">
-                          { }
-                          <img
-                            src={avatarUrl}
-                            alt="Referencia"
-                            className="w-14 h-14 rounded-lg object-cover border border-violet-500/40"
-                          />
-                          <button
-                            type="button"
-                            disabled={isIntegratingKontext}
-                            onClick={handleIntegrateWithKontext}
-                            className="flex-1 px-2.5 py-2 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-[10px] font-bold text-violet-200 cursor-pointer disabled:opacity-50"
-                            title="Usa UGCore Scene Fusion para integrar tu rostro dentro de la escena descrita en la Caja 1 con luz real"
-                          >
-                            {isIntegratingKontext
-                              ? "⏳ Integrando en escena..."
-                              : "✨ Integrar foto en Caja 1 con IA (4 CR)"}
-                          </button>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            { }
+                            <img
+                              src={avatarUrl}
+                              alt="Referencia"
+                              className="w-14 h-14 rounded-lg object-cover border border-violet-500/40"
+                            />
+                            <button
+                              type="button"
+                              disabled={isIntegratingKontext}
+                              onClick={handleIntegrateWithKontext}
+                              className="flex-1 px-2.5 py-2 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-[10px] font-bold text-violet-200 cursor-pointer disabled:opacity-50"
+                              title="Previsualiza cómo queda tu rostro integrado dentro de la escena de la Caja 1 antes de generar el video"
+                            >
+                              {isIntegratingKontext
+                                ? "⏳ Integrando en escena..."
+                                : sceneAlreadyFused
+                                ? "✅ Escena Caja 1 lista (Rehacer)"
+                                : "✨ Previsualizar rostro en Caja 1"}
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-emerald-300/90 leading-snug">
+                            ✨ Automático: al generar video, tu rostro se integra en la escena creativa que describas en la Caja 1.
+                          </p>
                         </div>
                       ) : (
                         <button
@@ -1900,7 +1922,7 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                     {isGeneratingVideo ? (
                       <>
                         <FiLoader className="animate-spin" />
-                        <span>Preparando voz y enviando a GPU...</span>
+                        <span>Creando escena Caja 1, voz HD y enviando a GPU...</span>
                       </>
                     ) : (
                       <>
@@ -2131,6 +2153,7 @@ export default function UGCoreStudioWorkspace({ onSwitchToClassic }) {
                           type="button"
                           onClick={() => {
                             setAvatarUrl(img.url);
+                            setSceneAlreadyFused(true);
                             setVisualPrompt(img.prompt);
                             setActiveTab("video");
                             toast.success("Imagen lista en el Estudio de Video.");
